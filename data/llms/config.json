@@ -1,0 +1,33 @@
+{
+ "site_base": "https://docs.triliumnotes.org",
+ "raw_base": "https://raw.githubusercontent.com/TriliumNext/Trilium/main/docs/",
+ "release_notes_url": "https://github.com/TriliumNext/Trilium/tree/main/docs/Release%20Notes/Release%20Notes",
+ "recent_release_notes": 7,
+ "force_core": [
+  "User Guide\\User Guide\\Feature Highlights.md"
+ ],
+ "user_guide_sections": [
+  ["", "Getting Started"],
+  ["Installation & Setup", "Installation & Setup"],
+  ["Basic Concepts and Features", "Basic Concepts and Features"],
+  ["Note Types", "Note Types"],
+  ["Collections", "Collections"],
+  ["Advanced Usage", "Advanced Usage"],
+  ["AI", "AI"],
+  ["Scripting", "Scripting"],
+  ["Theme development", "Theme Development"],
+  ["Troubleshooting", "Troubleshooting"],
+  ["Miscellaneous", "Miscellaneous"]
+ ],
+ "developer_guide_sections": [
+  ["", "Developer Guide: Overview"],
+  ["Architecture", "Developer Guide: Architecture"],
+  ["Concepts", "Developer Guide: Concepts"],
+  ["Building", "Developer Guide: Building, Testing & Dependencies"],
+  ["Testing", "Developer Guide: Building, Testing & Dependencies"],
+  ["Dependencies", "Developer Guide: Building, Testing & Dependencies"],
+  ["Documentation", "Developer Guide: Overview"],
+  ["Troubleshooting", "Developer Guide: Building, Testing & Dependencies"],
+  ["Interoperability", "Developer Guide: Interoperability & File Formats"]
+ ]
+}
