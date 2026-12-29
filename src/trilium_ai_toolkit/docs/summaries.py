@@ -56,7 +56,7 @@ def stale(rows, summaries, cfg, docs_root: Path):
     out = []
     for r in wanted(rows, cfg):
         s = summaries.get(r["path"])
-        if s is None or s.get("sha1") != sha1(docs_root / r["path"]):
+        if s is None or s.get("sha1") != sha1(paths.doc_file(docs_root, r["path"])):
             out.append(r)
     return out
 
@@ -74,7 +74,7 @@ def write_batches(rows, work: Path, docs_root: Path, batch_size: int = 40):
     files = []
     for i in range(0, len(rows), batch_size):
         f = work / f"batch{i // batch_size + 1:02d}.txt"
-        f.write_text("".join(f"{r['path']}\t{r['size']}\t{docs_root / r['path']}\n" for r in rows[i:i + batch_size]),
+        f.write_text("".join(f"{r['path']}\t{r['size']}\t{paths.doc_file(docs_root, r['path'])}\n" for r in rows[i:i + batch_size]),
                      encoding="utf-8")
         files.append(f)
     return files
@@ -94,7 +94,7 @@ def merge(summaries: dict, results, docs_root: Path, rows):
                 continue
             summaries[s["path"]] = {
                 "path": s["path"], "title": s.get("title", ""), "desc": " ".join(s["desc"].split()),
-                "tier": s["tier"], "stub": bool(s.get("stub")), "sha1": sha1(docs_root / s["path"]),
+                "tier": s["tier"], "stub": bool(s.get("stub")), "sha1": sha1(paths.doc_file(docs_root, s["path"])),
             }
             merged += 1
     return merged, bad

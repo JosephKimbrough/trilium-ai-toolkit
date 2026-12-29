@@ -1,5 +1,9 @@
 import json
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
+import pytest
+
+from trilium_ai_toolkit import paths
 from trilium_ai_toolkit.docs import full, manifest, summaries
 
 RAW = "https://raw.example/docs/"
@@ -44,10 +48,29 @@ def test_stale_detects_new_and_changed_pages(tmp_path):
     docs = _docs(tmp_path)
     rows = manifest.build(docs, "https://site", RAW)
     page = rows[1]["path"]
-    summ = {page: {"path": page, "sha1": summaries.sha1(docs / page)}}
+    summ = {page: {"path": page, "sha1": summaries.sha1(paths.doc_file(docs, page))}}
     assert [r["path"] for r in summaries.stale(rows, summ, CFG, docs)] == [rows[0]["path"]]
-    (docs / page).write_text("# Preact\n\nchanged\n", encoding="utf-8")
+    paths.doc_file(docs, page).write_text("# Preact\n\nchanged\n", encoding="utf-8")
     assert len(summaries.stale(rows, summ, CFG, docs)) == 2
+
+
+@pytest.mark.parametrize("root, expected", [
+    (PureWindowsPath("Y:\\docs"), "Y:\\docs\\User Guide\\Note Types\\Text.md"),
+    (PurePosixPath("/docs"), "/docs/User Guide/Note Types/Text.md"),
+])
+def test_doc_file_uses_the_separator_of_each_os(root, expected):
+    assert str(paths.doc_file(root, "User Guide\\Note Types\\Text.md")) == expected
+
+
+def test_manifest_batches_and_full_text_find_the_files(tmp_path):
+    docs = _docs(tmp_path)
+    rows = manifest.build(docs, "https://site", RAW)
+    assert all(r["size"] > 0 for r in rows)
+    batch = summaries.write_batches(rows, tmp_path / "work", docs)[0].read_text(encoding="utf-8")
+    assert all(Path(line.split("\t")[2]).is_file() for line in batch.splitlines())
+    out = tmp_path / "full.txt"
+    assert full.build(rows, {**CFG, "raw_base": RAW}, "# Header", docs, out) == 2
+    assert "# Preact" in out.read_text(encoding="utf-8")
 
 
 def test_latest_release_notes_sorts_versions_and_ignores_prereleases():
@@ -70,7 +93,7 @@ def test_merge_rejects_invalid_lines_and_stamps_hash(tmp_path):
     merged, bad = summaries.merge(summ, [result], docs, rows)
     assert (merged, bad) == (1, ["batch01.jsonl:2", "batch01.jsonl:3"])
     assert summ[page]["desc"] == "Uses Preact components."
-    assert summ[page]["sha1"] == summaries.sha1(docs / page)
+    assert summ[page]["sha1"] == summaries.sha1(paths.doc_file(docs, page))
 
 
 def test_clean_strips_images_and_absolutizes_relative_links():

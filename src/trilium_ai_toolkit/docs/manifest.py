@@ -27,7 +27,7 @@ def build(docs_root: Path, site_base: str, raw_base: str):
             path = ""
             if node.get("dataFileName"):
                 path = "\\".join(dir_parts + [node["dataFileName"]])
-            file = docs_root / path if path else None
+            file = paths.doc_file(docs_root, path) if path else None
             rows.append({
                 "section": section,
                 "depth": depth,
@@ -50,7 +50,7 @@ def build(docs_root: Path, site_base: str, raw_base: str):
 
 
 def write(rows, out: Path):
-    out.write_text(json.dumps(rows, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    out.write_text(json.dumps(rows, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 def load(path: Path = None):

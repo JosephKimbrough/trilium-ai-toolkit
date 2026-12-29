@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+from .. import paths
 from . import summaries as summ
 
 FIGURE = re.compile(r"<figure\b[^>]*>.*?</figure>", re.S | re.I)
@@ -48,7 +49,7 @@ def build(rows, cfg, header: str, docs_root: Path, out: Path):
         if r["section"] != section:
             section = r["section"]
             parts.append(f"<!-- ===== {section} ===== -->")
-        body = clean((docs_root / r["path"]).read_text(encoding="utf-8"), r["path"], cfg["raw_base"])
+        body = clean(paths.doc_file(docs_root, r["path"]).read_text(encoding="utf-8"), r["path"], cfg["raw_base"])
         lines = body.split("\n", 1)
         if lines[0].startswith("# "):
             h1, rest = lines[0], (lines[1] if len(lines) > 1 else "")
