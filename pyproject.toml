@@ -10,7 +10,8 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+markdown = ["markdown-it-py[linkify]>=3"]
+dev = ["pytest>=8", "markdown-it-py[linkify]>=3"]
 
 [project.scripts]
 trilium-ai-toolkit = "trilium_ai_toolkit.cli:main"

@@ -1,4 +1,4 @@
-"""Command line: python -m trilium_ai_toolkit {llms|etapi} <command>."""
+"""Command line: python -m trilium_ai_toolkit {llms|etapi|notes} <command>."""
 import argparse
 import sys
 from pathlib import Path
@@ -7,6 +7,7 @@ from . import paths
 from .docs import full, links, llms, manifest, summaries
 from .docs.config import load_config
 from .etapi import cli as etapi_cli
+from .notes import cli as notes_cli
 
 WORK = paths.LLMS_DATA / "work"
 
@@ -106,11 +107,14 @@ def main(argv=None):
     p.add_argument("file", nargs="?")
     p.set_defaults(fn=cmd_check_links)
     etapi_cli.register(groups)
+    notes_cli.register(groups)
     args = parser.parse_args(argv)
     if (sys.stdout.encoding or "").lower() != "utf-8" and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if args.group == "etapi":
         return etapi_cli.run(args)
+    if args.group == "notes":
+        return notes_cli.run(args)
     return args.fn(args, load_config()) or 0
 
 

@@ -9,7 +9,8 @@ Maintains [llms.txt](https://llmstxt.org/) files for the [Trilium Notes](https:/
 src/trilium_ai_toolkit/           Python package (requires Python 3.11+, no runtime dependencies)
   docs/                           manifest, summaries, llms.txt / llms-full.txt builders, link checker
   etapi/                          ETAPI (REST API) client and CLI
-  cli.py                          python -m trilium_ai_toolkit {llms|etapi} ... (also the `trilium-ai-toolkit` script)
+  notes/                          guarded note commands: every change is checked against the user's rules
+  cli.py                          python -m trilium_ai_toolkit {llms|etapi|notes} ... (also the `trilium-ai-toolkit` script)
 data/llms/                        llms inputs: manifest, summaries.jsonl, config, intro/header, prompts, notes\n                                  (work/ is gitignored scratch space for summary refreshes)
 dist/llms/                        outputs: llms.txt, llms-full.txt (generated, committed)
 tests/                            pytest
@@ -39,6 +40,8 @@ python -m venv .venv
 ```
 
 The `etapi` group also has `note`, `revision`, `branch`, `attribute`, `attachment` and `calendar` subcommands; run `etapi --help` for the full list.
+
+The `notes` group (`types`, `find`, `read`, `create`, `update`, `rename`, `delete`, `template`) is in progress: until it can load a rules file, it only reads. Converting Markdown needs the optional packages: `pip install -e .[markdown]`.
 
 Refreshing the llms files: run `manifest`, then `status`; if pages need summaries, `plan` writes batch files, an LLM summarizes them using `data/llms/prompts/summarize.md`, `merge` ingests the results, and `build` regenerates the outputs.
 ## Skills

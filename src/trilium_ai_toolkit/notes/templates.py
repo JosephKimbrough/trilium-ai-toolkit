@@ -1,0 +1,244 @@
+"""List, read, create, change and delete templates."""
+import re
+
+from ..etapi import EtapiError
+from .tree import CHILD_TEMPLATE, MARKDOWN, Stop, Tree, body_file, digest, is_markdown, readable, save, slug, version, writable
+from .writing import pair
+
+RESERVED = ("template",)  # managed here, not with --label
+FIELD = re.compile(r"(?:label|relation):(.*)")
+
+
+def folder(tree, rules):
+    if not rules or not rules.templates:
+        raise Stop("The rules don't say which folder holds the templates.")
+    return tree.get(rules.templates)["noteId"]
+
+
+def has(tree, i, name):
+    return any(a["type"] == "label" and a["name"] == name for a in tree.own(tree.notes[i]))
+
+
+def templates(tree, rules):
+    return [i for i in tree.notes[folder(tree, rules)]["childNoteIds"] if i in tree.notes and has(tree, i, "template")]
+
+
+def get(tree, rules, ref):
+    """A template by ID or title."""
+    found = templates(tree, rules)
+    hits = [ref] if ref in found else [i for i in found if tree.notes[i]["title"].lower() == ref.lower()]
+    if len(hits) != 1:
+        raise Stop(f"There is no template {ref!r}. The template list command shows them.")
+    return hits[0]
+
+
+def pointing(tree, template_id, name):
+    """Notes whose own relation points at the template. name is a string or a compiled pattern."""
+    same = name.fullmatch if hasattr(name, "fullmatch") else name.__eq__
+    return [i for i, n in tree.notes.items() if any(a["type"] == "relation" and same(a["name"]) and a["value"] == template_id for a in tree.own(n))]
+
+
+def inherits(tree, template_id):
+    return next((a["value"] for a in tree.own(tree.notes[template_id]) if a["type"] == "relation" and a["name"] == "inherit"), None)
+
+
+def giving(tree, home):
+    """The child:template relation a folder has itself."""
+    return [x for x in tree.own(tree.get(home)) if x["type"] == "relation" and x["name"] == "child:template"]
+
+
+def describe(tree, i):
+    n, base = tree.notes[i], inherits(tree, i)
+    deeper = [(h, a["name"]) for h, m in tree.notes.items() for a in tree.own(m)
+              if a["type"] == "relation" and a["value"] == i and a["name"] != "child:template" and CHILD_TEMPLATE.fullmatch(a["name"])]
+    return {"id": i, "title": n["title"], "format": "markdown" if is_markdown(n) else n["type"],
+            "labels": {a["name"]: a["value"] for a in tree.own(n) if a["type"] == "label" and a["name"] not in RESERVED},
+            "inherits": tree.notes[base]["title"] if base in tree.notes else None,
+            "givenTo": [tree.path(h) for h in pointing(tree, i, "child:template")],
+            **({"givenDeeper": [f"{tree.path(h)} (~{name})" for h, name in deeper]} if deeper else {}),
+            "usedBy": len(pointing(tree, i, "template")),
+            "inheritedBy": [tree.notes[x]["title"] for x in pointing(tree, i, "inherit")]}
+
+
+def check_label(rules, name, template=None):
+    if name in RESERVED:
+        raise Stop(f"#{name} can't be changed here.")
+    m = FIELD.fullmatch(name)
+    if not m:
+        return
+    if not re.fullmatch(r"[a-z][A-Za-z0-9]*", m[1]):
+        raise Stop(f"{m[1]!r} is not a good field name: use camelCase, such as startDate.")
+    if rules.base_template and template != rules.base_template and template not in rules.own_fields:
+        raise Stop(f"Fields are defined on the base template or on a folder, not on this template: {m[1]}.")
+
+
+def list_arguments(p):
+    pass
+
+
+def list_templates(client, a, rules):
+    """List the templates, where each is given out and how many notes use it."""
+    tree = readable(client, rules)
+    return {"templates": [describe(tree, i) for i in templates(tree, rules)]}
+
+
+def read_arguments(p):
+    p.add_argument("template", help="ID or title")
+
+
+def read(client, a, rules):
+    """Read one template: its labels, stored text and version."""
+    tree = readable(client, rules)
+    i = get(tree, rules, a.template)
+    return {**describe(tree, i), "version": version(tree.notes[i]), "text": tree.content(i)}
+
+
+def create_arguments(p):
+    p.add_argument("--title", required=True, help="also the name of the note type, if a folder gives it out")
+    p.add_argument("--format", choices=["text", "markdown"], default="text")
+    p.add_argument("--body", metavar="FILE", help="Markdown file with the starting text")
+    p.add_argument("--label", action="append", default=[], type=pair, metavar="NAME=VALUE", help="repeatable, e.g. iconClass='bx bx-file'")
+    p.add_argument("--inherit", metavar="TEMPLATE", help="take the labels of this template too; default: the base template")
+    p.add_argument("--home", action="append", default=[], metavar="ID", help="a folder that gives this template to new notes under it")
+    p.add_argument("--dry-run", action="store_true")
+
+
+def create(client, a, rules):
+    """Create a template."""
+    tree = writable(client, rules)
+    title, parent = a.title.strip(), folder(tree, rules)
+    if not title or any(slug(tree.notes[i]["title"]) == slug(title) for i in tree.notes[parent]["childNoteIds"] if i in tree.notes):
+        raise Stop(f"Give a title no other template has: {title!r}.")
+    for k, _ in a.label:
+        check_label(rules, k)
+    base = get(tree, rules, a.inherit) if a.inherit else rules.base_template or None
+    for home in a.home:
+        if giving(tree, home):
+            raise Stop(f"{tree.path(home)!r} already gives out a template. Remove that one first.")
+    markdown = a.format == "markdown"
+    text = body_file(a.body) if a.body else ""
+    content = text if markdown or not text else tree.html(text)
+    if a.dry_run:
+        return {"wouldCreate": title, "in": tree.path(parent), "inherits": tree.notes[base]["title"] if base else None, "content": content}
+    note_id = client.create_note(parent, title, content=content, **({"type": "code", "mime": MARKDOWN} if markdown else {}))["note"]["noteId"]
+    try:
+        client.create_attribute(note_id, "label", "template", "")
+        for k, v in a.label:
+            client.create_attribute(note_id, "label", k, v)
+        if base:
+            client.create_attribute(note_id, "relation", "inherit", base)
+        for home in a.home:
+            client.create_attribute(home, "relation", "child:template", note_id)
+    except EtapiError as e:
+        try:
+            client.delete_note(note_id)
+        except EtapiError:
+            raise Stop(f"Failed: {e} The half-made template {note_id} is still there.")
+        raise Stop(f"Failed: {e} The new template was removed.")
+    return {"created": describe(Tree(client, rules.top), note_id)}
+
+
+def update_arguments(p):
+    p.add_argument("template", help="ID or title")
+    p.add_argument("--version", required=True, help="the version template read printed")
+    p.add_argument("--title")
+    p.add_argument("--body", metavar="FILE", help="replace the starting text with this Markdown file")
+    p.add_argument("--label", action="append", default=[], type=pair, metavar="NAME=VALUE", help="set a label")
+    p.add_argument("--remove-label", action="append", default=[], metavar="NAME")
+    base = p.add_mutually_exclusive_group()
+    base.add_argument("--inherit", metavar="TEMPLATE", help="take the labels of this template too")
+    base.add_argument("--no-inherit", action="store_true")
+    p.add_argument("--home", action="append", default=[], metavar="ID", help="give this template to new notes under a folder")
+    p.add_argument("--remove-home", action="append", default=[], metavar="ID")
+    p.add_argument("--dry-run", action="store_true")
+
+
+def update(client, a, rules):
+    """Change one template's title, starting text, labels, base or folders. Notes that exist keep the template they have."""
+    tree = writable(client, rules)
+    i = get(tree, rules, a.template)
+    n, own, steps = tree.notes[i], tree.own(tree.notes[i]), []
+    if version(n) != a.version:
+        raise Stop("The template changed since you read it. Read it again.")
+    if a.title is not None and a.title.strip() != n["title"]:
+        title = a.title.strip()
+        if pointing(tree, i, CHILD_TEMPLATE):
+            raise Stop("A folder gives out this template, so its title is the name of a note type. It can't be renamed.")
+        if not title or any(slug(tree.notes[j]["title"]) == slug(title) for j in templates(tree, rules) if j != i):
+            raise Stop(f"Give a title no other template has: {title!r}.")
+        steps.append((f"title: {n['title']} -> {title}", lambda: client.patch_note(i, title=title)))
+    if a.body:
+        text = body_file(a.body)
+        content = text if is_markdown(n) else tree.html(text)
+        if content != tree.content(i):
+            steps.append(("starting text replaced", lambda: client.put_note_content(i, content)))
+    held = {x["name"]: x for x in own if x["type"] == "label"}
+    for k, v in a.label:
+        check_label(rules, k, i)
+        if k not in held:
+            steps.append((f"#{k}: + {v}", lambda k=k, v=v: client.create_attribute(i, "label", k, v)))
+        elif held[k]["value"] != v:
+            steps.append((f"#{k}: {held[k]['value']} -> {v}", lambda x=held[k], v=v: client.patch_attribute(x["attributeId"], value=v)))
+    for k in a.remove_label:
+        if k in RESERVED or k not in held:
+            raise Stop(f"There is no label {k!r} to remove.")
+        steps.append((f"#{k}: removed", lambda x=held[k]: client.delete_attribute(x["attributeId"])))
+    old = [x for x in own if x["type"] == "relation" and x["name"] == "inherit"]
+    base = get(tree, rules, a.inherit) if a.inherit else None
+    if a.no_inherit and old and rules.base_template:
+        raise Stop("Every template has to inherit the base template, directly or through another.")
+    if base and base != inherits(tree, i):
+        seen = base
+        while seen in tree.notes:
+            if seen == i:
+                raise Stop("A template can't inherit itself, directly or through another.")
+            seen = inherits(tree, seen)
+        steps.append((f"inherits: {tree.notes[base]['title']}", lambda: client.create_attribute(i, "relation", "inherit", base)))
+    if old and (a.no_inherit or (base and base != old[0]["value"])):
+        steps.append(("stops inheriting the old base", lambda: client.delete_attribute(old[0]["attributeId"])))
+    for home in a.home:
+        given = giving(tree, home)
+        if given and given[0]["value"] != i:
+            raise Stop(f"{tree.path(home)!r} already gives out a template. Remove that one first.")
+        if not given:
+            steps.append((f"given to new notes under {tree.path(home)}", lambda h=home: client.create_attribute(h, "relation", "child:template", i)))
+    for home in a.remove_home:
+        given = [x for x in giving(tree, home) if x["value"] == i]
+        if not given:
+            raise Stop(f"{tree.path(home)!r} doesn't give out this template.")
+        steps.append((f"no longer given under {tree.path(home)}", lambda x=given[0]: client.delete_attribute(x["attributeId"])))
+    if not steps:
+        return {"unchanged": "The template already looks like that."}
+    used = len(pointing(tree, i, "template"))
+    if a.dry_run:
+        return {"wouldChange": [s for s, _ in steps], "usedBy": used}
+    return {"changed": save(steps), "usedBy": used, "template": describe(Tree(client, rules.top), i)}
+
+
+def delete_arguments(p):
+    p.add_argument("template", help="ID or title")
+    p.add_argument("--version", required=True, help="the version template read printed")
+    p.add_argument("--confirm", metavar="PLAN", help="the plan the preview printed; only after the user agreed to this exact template")
+
+
+def delete(client, a, rules):
+    """Delete a template that nothing uses. Shows the effect unless --confirm is given."""
+    tree = writable(client, rules)
+    i = get(tree, rules, a.template)
+    if version(tree.notes[i]) != a.version:
+        raise Stop("The template changed since you read it. Read it again.")
+    what = describe(tree, i)
+    reasons = [f"{what['usedBy']} note(s) use it"] * bool(what["usedBy"]) \
+        + [f"given out by {', '.join([*what['givenTo'], *what.get('givenDeeper', [])])}"] * bool(what["givenTo"] or what.get("givenDeeper")) \
+        + [f"inherited by {', '.join(what['inheritedBy'])}"] * bool(what["inheritedBy"]) \
+        + ["it is the base template"] * (i == rules.base_template) \
+        + ["it has notes under it"] * bool(tree.notes[i]["childNoteIds"])
+    if reasons:
+        raise Stop(f"{what['title']!r} can't be deleted: {'; '.join(reasons)}.")
+    plan = digest([i, a.version])
+    if not a.confirm:
+        return {"nothingDeleted": "Ask the user, then rerun with --confirm PLAN.", "plan": plan, "wouldDelete": what["title"]}
+    if a.confirm != plan:
+        raise Stop("This is not what was previewed. Run without --confirm and show the user the result.")
+    client.delete_note(i)
+    return {"deleted": what["title"]}

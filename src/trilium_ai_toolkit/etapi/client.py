@@ -4,8 +4,10 @@ Spec: Trilium/apps/server/src/assets/etapi.openapi.yaml. Configure with TRILIUM_
 http://localhost:8080) and TRILIUM_ETAPI_TOKEN. The token is sent only in the Authorization header
 and is never included in errors or repr().
 """
+import http.client
 import json
 import os
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -69,8 +71,13 @@ class EtapiClient:
                 ctype = resp.headers.get("Content-Type", "")
         except urllib.error.HTTPError as e:
             raise self._error(e.code, e.read()) from None
-        except urllib.error.URLError as e:
-            raise EtapiError(0, "CONNECTION_FAILED", f"cannot reach {self.base}: {e.reason}") from None
+        except (OSError, http.client.HTTPException) as e:
+            reason = getattr(e, "reason", None) or e
+            message = f"cannot reach {self.base}: {str(reason) or type(reason).__name__}"
+            # Refused or unknown host: never sent. Anything else may have been carried out, so never repeat it blindly.
+            if method != "GET" and not isinstance(reason, (ConnectionRefusedError, socket.gaierror)):
+                message += ". This change may have been saved anyway: check before trying again"
+            raise EtapiError(0, "CONNECTION_FAILED", message) from None
         if raw:
             return body
         if not body:
