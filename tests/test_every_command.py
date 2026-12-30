@@ -123,8 +123,10 @@ def test_the_client_itself_is_locked(sent):
 V = "--version {version}"
 TRIES = {
     "types": [""], "find": ["--type book --title a --text a --where rating>1 --under {id} --sort title --limit 1 --system"], "read": ["{id} --html"],
+    "tree": ["--under {id} --system"], "fetch": ["https://example.com/x --type book --html {page} --out {new}", "https://example.com/x --for {id} --html {page}"],
+    "field set": ["{id} rating --type number --alias Stars --decimals 1 --show --single --confirm PLAN", "{id} extra --type select --options a;b --several --hide --confirm PLAN"],
     "create": ["--type book --title New --set state=owned --parent {id}", "--type poem --title New --parent {id}", "--type memo --title New --body {file} --parent {id}",
-               "--type chapter --title New --parent {id}", "--type diary --title 2026-02-02 --parent {id}", "--type book --title New --set state=owned", "--type poem --title New --dry-run"],
+               "--type chapter --title New --parent {id}", "--type diary --date 2026-02-02 --time 08:15 --set rain=1 --parent {id}", "--type book --title New --set state=owned", "--type poem --title New --dry-run"],
     "update": [f"{{id}} {V} --title New", f"{{id}} {V} --set tag=x", f"{{id}} {V} --add tag=x", f"{{id}} {V} --unset tag", f"{{id}} {V} --unset rating", f"{{id}} {V} --body {{file}} --drop-embeds",
                f"{{id}} {V} --append {{file}}", f"{{id}} {V} --replace now later", f"{{id}} {V} --title New --dry-run"],
     "rename": ["{id} {title} Else --confirm PLAN"], "delete": [f"{{id}} {V} --with-children --break-links --confirm PLAN"],
@@ -141,9 +143,9 @@ TRIES = {
                         f"{{id}} {V} --home clubs", f"{{id}} {V} --remove-home novels", f"{{id}} {V} --label a=b --dry-run"],
     "rules show": ["", "--file {rules}"], "rules create-copy": ["--confirm PLAN"], "backup": ["", "--name x"],
 }
-READS = {"types", "find", "read", "revision list", "revision read", "attachment list", "attachment download", "template list", "template read", "rules show", "backup"}
+READS = {"types", "find", "read", "tree", "fetch", "revision list", "revision read", "attachment list", "attachment download", "template list", "template read", "rules show", "backup"}
 OWN_AREA = {"template create", "template update", "template delete", "rules create-copy"}  # the only way to change these notes, which every other command protects
-CLOSED = '\n[protect.everything]\nreason = "closed"\nsubtrees = ["root"]\nblocks = ["create", "update", "title", "rename", "delete"]\n'
+CLOSED = '\n[protect.everything]\nreason = "closed"\nsubtrees = ["root"]\nblocks = ["create", "update", "title", "rename", "delete", "fields"]\n'
 
 
 def test_every_guarded_command_is_tried():
@@ -174,11 +176,13 @@ def full_library():
 def attempt(rules_path, tmp_path, monkeypatch, capsys):
     body = tmp_path / "body.md"
     body.write_text("plain", encoding="utf-8")
+    page = tmp_path / "page.html"
+    page.write_text('<script type="application/ld+json">{"@type": "Book", "name": "B", "description": "D"}</script>', encoding="utf-8")
     monkeypatch.setattr(rules_file, "parse", PARSE)
 
     def run(trilium, command, text, i):
         monkeypatch.setattr(EtapiClient, "from_env", classmethod(lambda cls: trilium))
-        values = {"id": i, "version": version(trilium.get_note(i)), "file": shlex.quote(body.as_posix()), "new": shlex.quote((tmp_path / "new").as_posix()), "rules": shlex.quote(rules_path.as_posix()),
+        values = {"id": i, "version": version(trilium.get_note(i)), "file": shlex.quote(body.as_posix()), "page": shlex.quote(page.as_posix()), "new": shlex.quote((tmp_path / "new").as_posix()), "rules": shlex.quote(rules_path.as_posix()),
                   "title": shlex.quote(trilium.n[i]["title"]), "rev": next(r["revisionId"] for r in trilium.get_note_revisions(i)), "att": next(x["attachmentId"] for x in trilium.get_note_attachments(i))}
         argv = ["notes", *command.split(), *shlex.split(text.format(**values))]
         if "PLAN" in argv:  # always the last argument

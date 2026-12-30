@@ -202,7 +202,6 @@ def test_restore_refuses(lib, go, refused):
     refused("belong to the revision", "revision", "restore", r, *v(lib, "hill"))
     refused("changed since", "revision", "restore", r, "--version", "old")
     refused("protect.shelf-text", "revision", "restore", revise(lib, "clubs", "a", "b"), *v(lib, "clubs"))
-    refused("types.tDiary.daily_log", "revision", "restore", revise(lib, "day1", "a", "b"), *v(lib, "day1"))
     r = revise(lib, "sea", "<p>old</p>", '<p>A</p><img src="api/images/pic1/map.png">')
     argv = ["revision", "restore", r, *v(lib, "sea")]
     plan = go(*argv)["plan"]
@@ -243,7 +242,7 @@ def test_attachments_in_markdown_and_images(lib, go, tmp_path):
 def test_attachments_refuse(lib, go, refused, tmp_path):
     file = tmp_path / "a.txt"
     file.write_text("x")
-    for why, i in (("protect.drawn-pages", "poems"), ("areas.system", "widget"), ("daily_log", "day1")):
+    for why, i in (("protect.drawn-pages", "poems"), ("areas.system", "widget")):
         refused(why, "attachment", "add", i, *v(lib, i), "--file", file)
     refused("changed since", "attachment", "add", "hill", "--version", "old", "--file", file)
     layout = lib.create_attachment("hill", "viewConfig", "application/json", "table.json", "{}")["attachmentId"]

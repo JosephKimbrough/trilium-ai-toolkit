@@ -4,13 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trilium-ai-toolkit"
-version = "0.2.0"
+version = "0.3.0"
 description = "Maintains llms.txt files for the Trilium Notes docs and hosts Python tools/skills for working with Trilium."
 requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
 markdown = ["markdown-it-py[linkify]>=3"]
+web = ["recipe-scrapers>=15", "certifi"]
 dev = ["pytest>=8", "markdown-it-py[linkify]>=3"]
 
 [project.scripts]

@@ -29,7 +29,7 @@ defined_on = []          # other notes that may define fields of their own
 
 # Protected notes: one table per rule. A refusal quotes its name and reason.
 #   blocks: create (put a note under it), update (also revisions and attachments), title (change it with update), rename,
-#           delete (also move, clone and remove-place)
+#           delete (also move, clone and remove-place), fields (change the fields it defines, with field set)
 #   which notes: notes, subtrees (a note and everything under it), types, labels; any match counts
 #   exceptions: unless_types, unless_labels
 [protect.drawn-pages]
@@ -61,15 +61,23 @@ meaning = "rating goes from 1 to 10. state says whether we have the book."
 [types.tPoem]
 nests = true             # a poem can go under another poem
 
-# One note per day, titled by its date, with a table that is copied into the fields.
-# The toolkit checks these settings but can't write such notes yet.
+# What "notes fetch" looks for on a web page about a book. kind is a schema.org type, such as Book, Movie, Product or Recipe.
+[types.tBook.web]
+kind = "Book"
+
+[types.tBook.web.fields]    # field = what the page calls it; "url" is the address of the page
+site = "url"
+rating = "aggregateRating.ratingValue"
+
+# For a recipe, the ingredients and steps become the text. The fields could be:
+#   source = "url", servings = "recipeYield", prepMinutes = "prepTime", cookMinutes = "cookTime"
+
+# Dated records: one note per reading, several a day if needed. Its values are fields, and its title is made from them.
 [types.tDiary]
-meaning = "One a day. rain is in millimetres."
+meaning = "rain is in millimetres."
 
-[types.tDiary.daily_log]
+[types.tDiary.record]
 date_field = "day"
-heading = "Readings"     # above the table
-
-[types.tDiary.daily_log.rows]    # field = "what its row is called", in order
-rain = "Rain (mm)"
-warmth = "Warmth"
+time_field = "hour"                  # leave it out, with {time}, to allow one a day
+title = "{date} {time}"              # may name fields too, as in "{date} {time} {place}"
+needs_one_of = ["rain", "warmth"]    # a record has at least one of these

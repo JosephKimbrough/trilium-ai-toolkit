@@ -2,17 +2,19 @@
 import json
 
 from ..etapi import ConfigError, EtapiClient, EtapiError
-from . import attachments, places, reading, revisions, rules_file, templates, upkeep, writing
+from . import attachments, fetch, fields, places, reading, revisions, rules_file, templates, upkeep, writing
 from .tree import Stop
 
 COMMANDS = {
     "types": (reading.types_arguments, reading.types), "find": (reading.find_arguments, reading.find), "read": (reading.read_arguments, reading.read),
+    "tree": (reading.tree_arguments, reading.show_tree), "fetch": (fetch.fetch_arguments, fetch.fetch),
     "create": (writing.create_arguments, writing.create), "update": (writing.update_arguments, writing.update),
     "rename": (writing.rename_arguments, writing.rename), "delete": (writing.delete_arguments, writing.delete),
     "undelete": (places.undelete_arguments, places.undelete), "move": (places.move_arguments, places.move),
     "clone": (places.clone_arguments, places.clone), "remove-place": (places.remove_place_arguments, places.remove_place),
     "backup": (upkeep.backup_arguments, upkeep.backup)}
 RULES_COMMANDS = {"show": (upkeep.show_arguments, upkeep.show), "create-copy": (upkeep.create_copy_arguments, upkeep.create_copy)}
+FIELD_COMMANDS = {"set": (fields.set_arguments, fields.set_field)}
 TEMPLATE_COMMANDS = {
     "list": (templates.list_arguments, templates.list_templates), "read": (templates.read_arguments, templates.read),
     "create": (templates.create_arguments, templates.create), "update": (templates.update_arguments, templates.update),
@@ -34,6 +36,7 @@ def register(groups):
             p.set_defaults(notes_fn=action)
 
     add(sub, COMMANDS)
+    add(sub.add_parser("field", help="define the fields of notes").add_subparsers(dest="field_cmd", required=True), FIELD_COMMANDS)
     add(sub.add_parser("template", help="work with templates").add_subparsers(dest="template_cmd", required=True), TEMPLATE_COMMANDS)
     add(sub.add_parser("revision", help="see and restore earlier versions of a note").add_subparsers(dest="revision_cmd", required=True), REVISION_COMMANDS)
     add(sub.add_parser("attachment", help="work with the files and images of a note").add_subparsers(dest="attachment_cmd", required=True), ATTACHMENT_COMMANDS)

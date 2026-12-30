@@ -61,14 +61,18 @@ def describe(tree, i):
             "inheritedBy": [tree.notes[x]["title"] for x in pointing(tree, i, "inherit")]}
 
 
+def check_field_name(name):
+    if not re.fullmatch(r"[a-z][A-Za-z0-9]*", name):
+        raise Stop(f"{name!r} is not a good field name: use camelCase, such as startDate.")
+
+
 def check_label(rules, name, template=None):
     if name in RESERVED:
         raise Stop(f"#{name} can't be changed here.")
     m = FIELD.fullmatch(name)
     if not m:
         return
-    if not re.fullmatch(r"[a-z][A-Za-z0-9]*", m[1]):
-        raise Stop(f"{m[1]!r} is not a good field name: use camelCase, such as startDate.")
+    check_field_name(m[1])
     if rules.base_template and template != rules.base_template and template not in rules.own_fields:
         raise Stop(f"Fields are defined on the base template or on a folder, not on this template: {m[1]} (rule fields.defined_on).")
 

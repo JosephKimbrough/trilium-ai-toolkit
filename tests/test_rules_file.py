@@ -21,15 +21,15 @@ LIBRARY = dict(
     make=["--type", "book", "--title", "Tide", "--set", "state=owned"], lacks=(["--type", "book", "--title", "Tide"], "types.tBook.required"),
     taken=["--type", "book", "--title", "LAMP", "--set", "state=owned"], free=("lamp", "rating=3"), required=("lamp", "state"),
     refused=[("poems", "update", "protect.drawn-pages"), ("novels", "delete", "protect.tables"), ("club1", "delete", "protect.shelves"), ("clubs", "update", "protect.shelf-text"),
-             ("tBook", "update", "areas.system"), ("root", "delete", "areas.top"), ("day1", "update", "types.tDiary.daily_log")],
-    log=("diary", "day1", "types.tDiary.daily_log"))
+             ("tBook", "update", "areas.system"), ("root", "delete", "areas.top")],
+    record=("day1", "types.tDiary.record.title", "rain=4", "rain", "2026-01-05", "2026-01-07"))
 BAND = dict(
     notes=band, text=BAND_RULES, system="backstage", type="gig", template="pGig", top_note="Band",
     make=["--type", "gig", "--title", "Tide", "--set", "venue=pier", "--set", "fee=9"], lacks=(["--type", "gig", "--title", "Tide", "--set", "fee=9"], "types.pGig.required"),
     taken=["--type", "gig", "--title", "ATTIC night", "--set", "venue=pier", "--set", "fee=9"], free=("attic", "fee=60"), required=("attic", "venue"),
     refused=[("deal", "update", "protect.contracts"), ("contracts", "delete", "protect.contracts"), ("gigs", "delete", "protect.sections"),
-             ("pGig", "update", "areas.system"), ("root", "delete", "areas.top"), ("p1", "update", "types.pPractice.daily_log")],
-    log=("practice", "p1", "types.pPractice.daily_log"))
+             ("pGig", "update", "areas.system"), ("root", "delete", "areas.top")],
+    record=("p1", "types.pPractice.record.title", "drums=3", "drums", "2026-01-05 Practice", "2026-01-07 Practice"))
 
 
 @pytest.fixture(params=[LIBRARY, BAND], ids=["library", "band"])
@@ -85,19 +85,24 @@ def test_rules_in_the_file_are_enforced(world):
         assert f"(rule {rule})" in world.go(operation, i, "--version", world.version(i), *argv)["stopped"]
 
 
-def test_daily_logs_cannot_be_written_yet(world):
-    home, log, rule = world.log
-    kind = world.go("read", log)["type"]
-    assert rule in world.go("create", "--type", kind, "--title", "2026-01-06")["stopped"]
-    assert rule in world.go("rename", home, "2026-01-05", "2026-01-06")["stopped"]
-    assert "plan" in world.go("delete", log, "--version", world.version(log)) and world.trilium.writes == 0
+def test_records_are_titled_by_the_rules(world):
+    old, rule, value, name, title, new = world.record
+    kind, field = world.go("read", old)["type"], next(f for f, v in world.go("read", old)["fields"].items() if v == "2026-01-05")
+    assert "already" in world.go("create", "--type", kind, "--date", "2026-01-05", "--set", value)["stopped"]
+    made = world.go("create", "--type", kind, "--date", "2026-01-07", "--set", value)["created"]
+    assert made["title"] == new and made["fields"] == {field: "2026-01-07", name: value.split("=")[1]}
+    for argv in (["update", old, "--version", world.version(old), "--title", "X"], ["rename", old, "2026-01-05", "2026-01-08"], ["create", "--type", kind, "--title", "X"]):
+        assert rule in world.go(*argv)["stopped"], argv
+    assert "record.needs_one_of" in world.go("update", old, "--version", world.version(old), "--unset", name)["stopped"]
+    assert "record.needs_one_of" in world.go("create", "--type", kind, "--date", "2026-01-09")["stopped"]
+    assert world.go("update", old, "--version", world.version(old), "--set", f"{field}=2026-01-08")["note"]["title"] == title.replace("05", "08")
 
 
 def test_show(world):
     out = world.go("rules", "show")
     assert out["holds"] and out["problems"] == [] and out["areas"]["top"] == f"{world.top_note} (root)"
     assert all(g["matches"] for g in out["protect"].values()) and out["warnings"] == []
-    assert any(t["meaning"] for t in out["types"].values()) and any("dailyLog" in t for t in out["types"].values())
+    assert any(t["meaning"] for t in out["types"].values()) and any("record" in t for t in out["types"].values())
 
 
 def test_titles_may_repeat_in_exempt_areas(world):
@@ -126,8 +131,12 @@ def test_missing_file_blocks_every_change(world, rules_path):
     (lambda t: t + "\n[protect.x]\nreason = 'r'\nblocks = ['delete']\nunless_types = ['text']\n", "protect.x: protects nothing"),
     (lambda t: t + "\n[protect.x]\nblocks = ['delete']\nnotes = 'root'\n", "protect.x.reason: missing"),
     (lambda t: t + "\n[types.x]\nrequire = ['a']\n", "types.x.require: unknown setting"),
-    (lambda t: t + "\n[types.x.daily_log]\ndate_field = 'd'\nheading = 'h'\nrows = {a = 'A', b = 'A'}\n", "types.x.daily_log.rows"),
-    (lambda t: t + "\n[types.x.daily_log]\ndate_field = 'd'\nheading = 'h'\nrows = {a = 'A|B'}\n", "types.x.daily_log.rows"),
+    (lambda t: t + "\n[types.x.daily_log]\n", "types.x.daily_log: unknown setting"),
+    (lambda t: t + "\n[types.x.record]\ndate_field = 'd'\ntitle = 'Log'\n", "types.x.record.title: should hold {date}"),
+    (lambda t: t + "\n[types.x.record]\ndate_field = 'd'\ntitle = '{date} {'\n", "types.x.record.title: should hold {date}"),
+    (lambda t: t + "\n[types.x.record]\ndate_field = 'd'\ntitle = '{date} {time}'\n", "types.x.record: time_field and {time}"),
+    (lambda t: t + "\n[types.x.web]\nkind = 'Book'\nfields = {a = 1}\n", "types.x.web.fields"),
+    (lambda t: t + "\n[types.x.web]\nkind = 'Book'\nfields = {}\n", "types.x.web.fields"),
     # these are valid, but don't fit the notes
     (lambda t: re.sub(r'(?m)^top = "root"', 'top = "gone"', t), "areas.top: there is no note 'gone'"),
     (lambda t: re.sub(r'(?m)^system = "\w+"', 'system = "gone"', t), "areas.system: there is no note 'gone'"),
@@ -144,7 +153,9 @@ def test_fields_named_in_the_rules_have_to_exist(world):
     world.use(world.text.replace(f"[types.{world.template}]\nrequired = [", f'[types.{world.template}]\nrequired = ["nope", '))
     blocked(world, f"types.{world.template}.required: this type has no field 'nope'")
     world.use(re.sub(r"(?m)^date_field = .*$", 'date_field = "nope"', world.text))
-    blocked(world, "daily_log.date_field: this type has no field 'nope'")
+    blocked(world, "record.date_field: this type has no field 'nope'")
+    world.use(re.sub(r"(?m)^date_field = .*$", f'date_field = "{world.record[3]}"', world.text))
+    blocked(world, f"record.date_field: '{world.record[3]}' is not a field for one date")
 
 
 def test_every_problem_is_listed_at_once():

@@ -95,7 +95,7 @@ def test_types_come_from_child_templates_at_any_depth(lib):
     assert set(found) == {"book", "poem", "memo", "chapter", "diary"}
     assert found["book"]["homes"] == [{"id": "novels", "path": "Library > Fiction > Novels"}] and found["book"]["required"] == ["state"]
     assert found["book"]["fields"]["state"] == ["wanted", "owned"] and found["book"]["fields"]["sequelTo"] == "note" and "tag" in found["book"]["fields"]
-    assert found["chapter"] == {"homes": [], "fields": {"tag": "text"}, "givenDeeper": [{"id": "series", "path": "Library > Series", "levelsDown": 2}]}
+    assert found["chapter"] == {"homes": [], "fields": {"tag": "text, several values"}, "givenDeeper": [{"id": "series", "path": "Library > Series", "levelsDown": 2}]}
 
 
 def test_deeper_template_applies_to_new_children_only(lib):

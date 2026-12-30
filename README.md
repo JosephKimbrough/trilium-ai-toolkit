@@ -11,7 +11,8 @@ src/trilium_ai_toolkit/           Python package (requires Python 3.11+, no runt
   etapi/                          ETAPI (REST API) client and CLI: reads, and raw writes if you allow them
   notes/                          guarded note commands: every change is checked against the user's rules
   cli.py                          python -m trilium_ai_toolkit {llms|etapi|notes} ... (also the `trilium-ai-toolkit` script)
-data/llms/                        llms inputs: manifest, summaries.jsonl, config, intro/header, prompts, notes\n                                  (work/ is gitignored scratch space for summary refreshes)
+data/llms/                        llms inputs: manifest, summaries.jsonl, config, intro/header, prompts, notes
+                                  (work/ is gitignored scratch space for summary refreshes)
 dist/llms/                        outputs: llms.txt, llms-full.txt (generated, committed)
 tests/                            pytest
 Trilium/                          upstream clone (gitignored)
@@ -50,22 +51,48 @@ There are two groups of commands for notes:
 
 | Command | Does |
 |---|---|
-| `types`, `find`, `read` | List note types; find and read notes |
+| `types`, `tree` | List note types with their meaning and fields; print the note tree as it is now |
+| `find`, `read` | Find and read notes |
+| `fetch` | Read a web page about something, such as a recipe or a book, for `create` or `update` |
 | `create`, `update`, `rename`, `delete` | Work on notes |
 | `undelete` | Restore a deleted note and what was deleted with it. Without an ID, list what can be restored |
 | `move`, `clone`, `remove-place` | Put a note under another parent, show it in a second place as well, or take it out of a place (never its last) |
 | `revision list`, `read`, `restore` | See earlier versions, and bring back an earlier text. The current text is kept as a revision |
 | `attachment list`, `download`, `add`, `delete` | Work with the files and images of a note |
 | `template list`, `read`, `create`, `update`, `delete` | Work with templates |
+| `field set` | Add a field to the notes under a collection, or change one, such as its choices |
 | `rules show`, `create-copy`; `backup` | See below |
 
 - **Previews:** commands that can lose something show what would happen and print a `plan`. Run them again with `--confirm PLAN` to go ahead. `create`, `update`, `clone`, `attachment add` and the template commands have `--dry-run`.
 - **Stale edits:** changing a note needs the `--version` from the last read, and stops if the note changed since.
-- **Automatic backups:** a command that changes several notes, changes a template in use or deletes an attachment first backs up the database, and changes nothing if that fails. The name starts with `backup-before-`. They add up on the server, so remove old ones now and then.
+- **Automatic backups:** a command that changes several notes, changes a template in use, sets a field or deletes an attachment first backs up the database, and changes nothing if that fails. The name starts with `backup-before-`. They add up on the server, so remove old ones now and then.
 - **Moving:** what can't be deleted can't be moved, cloned or taken out of a place either. The new place has to give out the note's type.
 - **Undelete:** works until Trilium erases the note (after 7 days by default), and only if the note it was under still exists.
 - **Restoring a text** that shows files or images of its own isn't possible through the API; do that in Trilium.
-- Converting Markdown needs the optional packages: `pip install -e .[markdown]`.
+- Converting Markdown needs optional packages: `pip install -e .[markdown]`. So does reading recipes from pages that don't describe them in their data: `pip install -e .[web]`. For both: `pip install -e .[markdown,web]`.
+
+#### Dated records
+
+For readings, sets, visits and the like: one note each, as many a day as needed, with the values in fields. The type's `record` setting in the rules file says which fields hold the date and time, how the title is made (`2026-01-31 07:45`), and which values it needs.
+
+```bash
+python -m trilium_ai_toolkit notes create --type diary --set rain=2                        # now
+python -m trilium_ai_toolkit notes create --type diary --date 2026-01-31 --set rain=2      # time unknown: the title is only the date
+python -m trilium_ai_toolkit notes update ID --version V --set hour=21:10                  # the title follows
+```
+
+- Two records of the same moment under one parent are refused. So is a title of your own.
+- If you change a date or time in Trilium itself, the title doesn't follow. The next `notes update` of that note corrects it.
+
+#### Web pages
+
+`notes fetch URL` prints a title, fields and a file with the text. It never changes Trilium. Say what the page is for with `--type NAME`, or with `--for ID`: a place that gives out a type, or an existing note to fill in.
+
+The type's `web` setting says which kind of [schema.org](https://schema.org) data to look for and which field each detail goes in. A page without such data can't be read, except for recipes. Use `--html FILE` for a page saved from a browser.
+
+#### Fields
+
+`notes field set ID NAME` defines a field on a note that gives out a note type. It refuses if a value that exists doesn't fit. `protect` can block it with the operation `fields`.
 
 ### Raw commands (`etapi`)
 
@@ -82,6 +109,12 @@ TRILIUM_RAW_WRITES=1 python -m trilium_ai_toolkit etapi calendar day 2026-01-31
 ```
 
 The lock is in `EtapiClient`, so it holds for Python scripts too. It guards against mistakes: a program that has the token can still get around it.
+
+### Upgrading from 0.2
+
+- The `daily_log` setting is gone, and a rules file that still has it is invalid, so notes can't be changed until you replace it with `record`. The values are then only in fields; there is no table and nothing to sync. Convert existing notes first if their table has something the fields don't.
+- The new operation `fields` isn't blocked by existing `protect` rules. Add it to `blocks` where you want it.
+- `types` marks fields that take several values or a number of decimals, as in `text, several values`.
 
 ### Upgrading from 0.1
 

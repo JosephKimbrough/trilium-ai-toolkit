@@ -233,7 +233,7 @@ def library():
     f.add("tChapter", "moulds", "Chapter", ("label", "template"), base)
     f.add("tSpare", "moulds", "Spare", ("label", "template"), base)
 
-    f.add("tDiary", "moulds", "Diary", ("label", "template"), base, type="code", mime="text/x-markdown", content="## Readings")
+    f.add("tDiary", "moulds", "Diary", ("label", "template"), base)
 
     f.add("fiction", "root", "Fiction", shelf("fiction"), type="book")
     f.add("novels", "fiction", "Novels", shelf("novels"), ("label", "collection"), field("rating", "single,number"), field("read", "single,date"),
@@ -254,10 +254,10 @@ def library():
     f.add("ode", "poems", "Ode", ("relation", "template", "tPoem"))
     f.add("ode2", "ode", "Ode Part Two", ("relation", "template", "tPoem"))
     f.add("memo", "club1", "Tuesday Club Plan", ("relation", "template", "tMemo"), type="code", mime="text/x-markdown", content="# Plan")
-    f.add("diary", "root", "Diaries", ("label", "collection"), field("day", "single,date"), field("rain", "single,number"), field("warmth", "single,number"),
+    f.add("diary", "root", "Diaries", ("label", "collection"), field("day", "single,date"), field("hour", "single,time"), field("rain", "single,number"), field("warmth", "single,number"),
           ("relation", "child:template", "tDiary"), type="book")
-    f.add("day1", "diary", "2026-01-05", ("relation", "template", "tDiary"), ("label", "day", "2026-01-05"), ("label", "rain", "3"),
-          type="code", mime="text/x-markdown", content="## Readings\n\n| Field | Value |\n| --- | --- |\n| Rain (mm) | 3 |\n| Warmth |  |")
+    f.add("day1", "diary", "2026-01-05", ("relation", "template", "tDiary"), ("label", "day", "2026-01-05"), ("label", "rain", "3"))  # no time
+    f.add("day2", "diary", "2026-01-06 07:45", ("relation", "template", "tDiary"), ("label", "day", "2026-01-06"), ("label", "hour", "07:45"), ("label", "rain", "1"), ("label", "warmth", "12"))
     f.writes = 0
     return f
 
@@ -299,10 +299,10 @@ required = ["venue", "fee"]
 nests = true
 meaning = "fee is before tax"
 
-[types.pPractice.daily_log]
+[types.pPractice.record]
 date_field = "on"
-heading = "Hours"
-rows = { drums = "Drums", voice = "Voice" }
+title = "{date} Practice"
+needs_one_of = ["drums", "voice"]
 """
 
 
@@ -319,7 +319,7 @@ def band():
     f.add("demo", "demos", "Slow Rain", ("relation", "template", "pSong"))
     f.add("practice", "root", "Practice Log", field("on", "single,date"), field("drums", "single,number"), field("voice", "single,number"),
           ("relation", "child:template", "pPractice"))
-    f.add("p1", "practice", "2026-01-05", ("relation", "template", "pPractice"), ("label", "on", "2026-01-05"), type="code", mime="text/x-markdown")
+    f.add("p1", "practice", "2026-01-05 Practice", ("relation", "template", "pPractice"), ("label", "on", "2026-01-05"), ("label", "drums", "2"), type="code", mime="text/x-markdown")
     f.add("contracts", "root", "Contracts", ("relation", "child:template", "pSong"))
     f.add("deal", "contracts", "Deal", content="<p>Signed</p>")
     f.writes = 0

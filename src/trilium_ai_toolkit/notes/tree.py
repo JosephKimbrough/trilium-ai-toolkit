@@ -4,12 +4,14 @@ import hashlib
 import json
 import re
 from datetime import date, datetime
+from urllib.parse import unquote
 
 from ..etapi import EtapiError
 
 LINKS = ("internalLink", "includeNoteLink", "imageLink", "relationMapLink")  # Trilium maintains these itself
 CHILD_TEMPLATE = re.compile(r"((?:child:)+)template")
 MARKDOWN = "text/x-markdown"
+FIELD_TYPES = ("text", "textarea", "number", "date", "datetime", "time", "boolean", "url", "email", "phone", "color", "select")
 
 
 class Stop(Exception):
@@ -61,6 +63,10 @@ class Tree:
     def gives(self, note_id):
         """The templates a new child of this note gets."""
         return list(dict.fromkeys(a["value"] for a in self.given(note_id) if a["name"] == "child:template"))
+
+    def types_given(self, note_id):
+        """The templates this note itself gives out, to its children or further down."""
+        return list(dict.fromkeys(a["value"] for a in self.given(note_id) if a["noteId"] == note_id))
 
     def get(self, note_id):
         if note_id not in self.notes:
@@ -128,9 +134,9 @@ class Tree:
         return list(dict.fromkeys([*own, *([kind["template"]] if kind else [])]))
 
     def fields_of_type(self, template):
-        """The names of all fields a type can have: from its template and the notes that give it out."""
+        """All fields a type can have, with their rules: from its template and the notes that give it out."""
         givers = [i for t in self.types.values() if t["template"] == template for i in (*t["homes"], *(i for i, _ in t["later"]))]
-        return {f for i in (template, *givers) for f in self.definitions(i)}
+        return {f: d for i in (template, *givers) for f, d in self.definitions(i).items()}
 
     def kind(self, name):
         if name not in self.types:
@@ -143,10 +149,7 @@ class Tree:
         for a in self.notes[note_id]["attributes"]:
             kind, _, name = a["name"].partition(":")
             if a["type"] == "label" and kind in ("label", "relation") and name:
-                parts = a["value"].split(",")
-                options = next((p[8:].split(";") for p in parts if p.startswith("options=")), None)
-                known = [p for p in parts if p in ("text", "number", "date", "datetime", "boolean", "url", "select")]
-                out[name] = {"kind": kind, "type": known[0] if known else "text", "multi": "multi" in parts, "options": options}
+                out[name] = definition(kind, a["value"])
         return out
 
     def fields_for(self, template, parent):
@@ -204,8 +207,10 @@ class Tree:
                 raise ValueError
             if d["type"] == "datetime":
                 datetime.fromisoformat(value)
+            if d["type"] == "time" and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+                raise ValueError
         except ValueError:
-            raise Stop(f"{name}: {value!r} is not a valid {d['type']}" + (" (use YYYY-MM-DD)." if d["type"] == "date" else "."))
+            raise Stop(f"{name}: {value!r} is not a valid {d['type']}" + {"date": " (use YYYY-MM-DD).", "time": " (use HH:MM, such as 07:45)."}.get(d["type"], "."))
         if d["type"] == "boolean" and value not in ("true", "false"):
             raise Stop(f"{name}: use true or false.")
         if d["type"] == "url" and not re.fullmatch(r"https?://\S+", value):
@@ -213,6 +218,15 @@ class Tree:
         if d["options"] and value not in d["options"]:
             raise Stop(f"{name}: {value!r} is not one of {', '.join(d['options'])}.")
         return value
+
+
+def definition(kind, text):
+    """The rules in the value of a definition, such as promoted,alias=Rating,single,number,precision=1."""
+    parts = [p.strip() for p in text.split(",")]
+    rest = lambda name: next((p[len(name) + 1:] for p in reversed(parts) if p.startswith(name + "=")), None)
+    options, types = rest("options"), [p for p in parts if p in FIELD_TYPES]
+    return {"kind": kind, "type": types[-1] if types else "text", "multi": "multi" in parts, "promoted": "promoted" in parts, "alias": unquote(rest("alias") or ""),
+            "precision": rest("precision"), "options": [unquote(o) for o in options.split(";") if o] if options is not None else None}
 
 
 def slug(title):

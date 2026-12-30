@@ -2,6 +2,7 @@
 import argparse
 import json
 import re
+from datetime import datetime
 
 from ..etapi import EtapiError
 from .tree import Stop, Tree, body_file, digest, is_markdown, save, slug, summary, version, writable
@@ -15,20 +16,22 @@ def pair(text):
     return name, value
 
 
-def refuse_taken_title(tree, rules, title, where, but=None):
+def refuse_taken_title(tree, rules, title, where, but=None, hint="Update that one, or choose another title"):
     """where: the note itself, or the one it goes under."""
     if rules.unique_titles and not rules.title_exempt(tree, where):
         same = [i for i, n in tree.notes.items() if i != but and n["title"].lower() == title.lower() and not rules.title_exempt(tree, i)]
         if same:
             raise Stop(f"There is already a note titled {title!r}: {same[0]} ({tree.path(same[0])}). "
-                       "Update that one, or choose another title (rule titles.unique).")
+                       f"{hint} (rule titles.unique).")
 
 
 # -- create -------------------------------------------------------------------------------------------
 
 def create_arguments(p):
     p.add_argument("--type", required=True, help="note type; the types command lists them")
-    p.add_argument("--title", required=True, help="readable title")
+    p.add_argument("--title", help="readable title; a dated record, such as a reading, makes its own")
+    p.add_argument("--date", metavar="YYYY-MM-DD", help="for a dated record: when it was; default: now")
+    p.add_argument("--time", metavar="HH:MM", help="for a dated record: default: now, or none if you give a --date")
     p.add_argument("--set", action="append", default=[], type=pair, metavar="FIELD=VALUE", help="repeatable")
     p.add_argument("--body", metavar="FILE", help="Markdown file; without it the note gets the template's text")
     p.add_argument("--parent", metavar="ID", help="needed when a type has several homes")
@@ -61,19 +64,41 @@ def parent_for(tree, rules, name, wanted):
     return parent
 
 
+SAME_MOMENT = "Update that one, or give the --date and --time of this one"
+
+
+def when(a, record, rule):
+    """The date and time of a new record, as fields."""
+    if a.title is not None:
+        raise Stop(f"A {a.type} is titled by when it was: leave out --title (rule {rule}.record.title).")
+    given = [k for k, _ in a.set if k in (record.date_field, record.time_field)]
+    if given:
+        raise Stop(f"Use --date and --time instead of --set {given[0]}.")
+    if a.time and not record.time_field:
+        raise Stop(f"A {a.type} has a date but no time (rule {rule}.record.time_field).")
+    now = datetime.now()
+    # A date without a time is not completed with the time of now, which would be made up.
+    time = a.time or ("" if a.date or not record.time_field else f"{now:%H:%M}")
+    return [(record.date_field, a.date or f"{now:%Y-%m-%d}"), *([(record.time_field, time)] if time else [])]
+
+
 def create(client, a, rules):
     """Create one note from the template for its type."""
     tree = writable(client, rules)
     template = tree.kind(a.type)["template"]
-    why = rules.why_log_type(template)
-    if why:
-        raise Stop(f"A {a.type} can't be created: {why}.")
+    record, rule = rules.type(template).record, f"types.{template}"
+    values = [*when(a, record, rule), *a.set] if record else a.set
+    if not record and (a.date or a.time):
+        raise Stop(f"--date and --time are for dated records, and a {a.type} isn't one. Use --set.")
+    if not record and not (a.title or "").strip():
+        raise Stop("Give a --title. It can't be empty.")
     parent = parent_for(tree, rules, a.type, a.parent)
-    defs, title = tree.fields_for(template, parent), a.title.strip()
-    if not title:
-        raise Stop("The title can't be empty.")
-    refuse_taken_title(tree, rules, title, parent)
-    clean = [(k, tree.check(defs, k, v)) for k, v in a.set]
+    defs = tree.fields_for(template, parent)
+    clean = [(k, tree.check(defs, k, v)) for k, v in values]
+    if record and record.needs_one_of and not {k for k, _ in clean} & set(record.needs_one_of):
+        raise Stop(f"Give at least one of {', '.join(record.needs_one_of)} (rule {rule}.record.needs_one_of).")
+    title = record.title_of(dict(clean), rule) if record else a.title.strip()
+    refuse_taken_title(tree, rules, title, parent, **({"hint": SAME_MOMENT} if record else {}))
     names = [k for k, _ in clean]
     for k in dict.fromkeys(names):
         if names.count(k) > 1 and not defs[k]["multi"]:
@@ -151,7 +176,10 @@ def update(client, a, rules):
     defs, own, steps = tree.definitions(a.id), tree.own(n), []
     held = lambda k: [x for x in own if x["name"] == k and x["type"] == defs[k]["kind"]]
 
+    rule, record = rules.record(tree, a.id)
     title = a.title.strip() if a.title is not None else None
+    if title is not None and record:
+        raise Stop(f"The title can't be changed: {rules.why_record(tree, a.id)}.")
     if title == "":
         raise Stop("The title can't be empty.")
     if title and title != n["title"]:
@@ -198,6 +226,20 @@ def update(client, a, rules):
             raise Stop(f"{k} is required on this type of note, so it can't be removed (rule types.{required[k]}.required).")
         for x in gone:
             steps.append((f"{k}: - {x['value']}", lambda x=x: client.delete_attribute(x["attributeId"])))
+
+    if record:
+        now = tree.fields(a.id)
+        after = {**now, **{k: v.strip() for k, v in a.set}}
+        for k, eq, _ in (u.partition("=") for u in a.unset):
+            if not (eq and defs[k]["multi"]):
+                after.pop(k, None)
+        has = lambda values: any(values.get(k) for k in record.needs_one_of)
+        if has(now) and not has(after):
+            raise Stop(f"It needs at least one of {', '.join(record.needs_one_of)} (rule {rule}.record.needs_one_of). To remove the record, delete the note.")
+        title = record.title_of(after, rule)
+        if title != n["title"]:
+            refuse_taken_title(tree, rules, title, a.id, but=a.id, hint="Two records can't be of the same moment")
+            steps.append((f"title: {n['title']} -> {title}", lambda: client.patch_note(a.id, title=title)))
 
     if a.body or a.append or a.replace:
         old = tree.content(a.id)
@@ -249,7 +291,7 @@ def rename(client, a, rules):
     for i, n in going.items():
         title = name.sub(lambda _: new, n["title"])
         if title != n["title"]:
-            why = rules.why_log(tree, i)
+            why = rules.why_record(tree, i)
             if why:
                 raise Stop(f"{n['title']!r} can't be renamed: {why}.")
             titles[i] = title

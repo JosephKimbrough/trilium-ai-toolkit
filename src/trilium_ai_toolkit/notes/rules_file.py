@@ -3,7 +3,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from .rules import OPERATIONS, DailyLog, Guard, Rules, TypeRules
+from .rules import OPERATIONS, PLACEHOLDER, Guard, Record, Rules, TypeRules, Web
 from .tree import Stop
 
 # Always the toolkit's own folder: a setting for another place would be a way around the rules.
@@ -17,8 +17,9 @@ TITLES = {"unique": "flag!", "exempt": "list", "taxonomy_labels": "list"}
 FIELDS = {"base_template": "id!", "defined_on": "list"}
 SELECTORS = ("notes", "subtrees", "types", "labels")
 PROTECT = {"reason": "text!", "blocks": "list!", **dict.fromkeys((*SELECTORS, "unless_types", "unless_labels"), "list")}
-TYPE = {"required": "list", "nests": "flag", "meaning": "text", "daily_log": "table"}
-DAILY_LOG = {"date_field": "text!", "heading": "text!", "rows": "table!"}
+TYPE = {"required": "list", "nests": "flag", "meaning": "text", "record": "table", "web": "table"}
+RECORD = {"date_field": "text!", "time_field": "text", "title": "text!", "needs_one_of": "list"}
+WEB = {"kind": "text!", "fields": "table!"}
 
 
 def is_text(v):
@@ -73,14 +74,18 @@ class Reader:
     def type(self, template, table):
         where = f"types.{template}"
         got = self.take(table, where, TYPE)
-        if "daily_log" in got:
-            log = self.take(got["daily_log"], f"{where}.daily_log", DAILY_LOG)
-            rows = log.get("rows")
-            if rows is not None:
-                labels = list(rows.values())
-                if not rows or not all(is_text(v) and not re.search(r"[|\r\n]", v) for v in labels) or len(set(labels)) != len(labels):
-                    self.problems.append(f'{where}.daily_log.rows: should give each field a different row name, as in weight = "Weight"')
-            got["daily_log"] = log
+        if "record" in got:
+            rec = got["record"] = self.take(got["record"], f"{where}.record", RECORD)
+            if "title" in rec:
+                names = PLACEHOLDER.findall(rec["title"])
+                if "date" not in names or re.search(r"[{}]", PLACEHOLDER.sub("", rec["title"])):
+                    self.problems.append(f'{where}.record.title: should hold {{date}}, and may hold {{time}} and fields, as in "{{date}} {{time}}"')
+                if ("time" in names) != ("time_field" in rec):
+                    self.problems.append(f"{where}.record: time_field and {{time}} in the title go together")
+        if "web" in got:
+            web = got["web"] = self.take(got["web"], f"{where}.web", WEB)
+            if not web.get("fields", True) or not all(map(is_text, web.get("fields", {}).values())):
+                self.problems.append(f'{where}.web.fields: should say what the page calls each field, as in pages = "numberOfPages"')
         return got
 
 
@@ -99,8 +104,9 @@ def parse(text):
     if r.problems:
         raise Stop("; ".join(r.problems))
     for t in types.values():
-        if "daily_log" in t:
-            t["daily_log"] = DailyLog(**t["daily_log"])
+        for name, make in (("record", Record), ("web", Web)):
+            if name in t:
+                t[name] = make(**t[name])
     return Rules(
         **areas, unique_titles=titles["unique"], exempt_titles=titles.get("exempt", ()), taxonomy_labels=titles.get("taxonomy_labels", ()),
         base_template=fields["base_template"], own_fields=fields.get("defined_on", ()), guards=tuple(Guard(**g) for g in guards),

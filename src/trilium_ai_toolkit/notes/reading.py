@@ -31,20 +31,76 @@ def types_arguments(p):
     pass
 
 
+def describe_field(d):
+    """What goes in a field: its choices, or the kind of value."""
+    if d["options"] and not d["multi"]:
+        return d["options"]
+    what = f"any of {', '.join(d['options'])}" if d["options"] else "note" if d["kind"] == "relation" else d["type"]
+    return what + (f", {d['precision']} decimals" if d["precision"] else "") + (", several values" if d["multi"] else "")
+
+
 @reads
 def types(tree, a, rules):
-    """List note types, where they live and their fields."""
+    """List note types: what they mean, where they live and their fields. Also the notes with fields of their own."""
     out = {}
     for name, t in sorted(tree.types.items()):
-        defs = {**tree.definitions(t["template"]), **(tree.definitions(t["homes"][0]) if t["homes"] else {})}
-        out[name] = {"homes": [{"id": h, "path": tree.path(h)} for h in t["homes"]],
-                     "fields": {f: d["options"] or ("note" if d["kind"] == "relation" else d["type"]) for f, d in defs.items()}}
+        defs, rule = {**tree.definitions(t["template"]), **(tree.definitions(t["homes"][0]) if t["homes"] else {})}, rules and rules.type(t["template"])
+        out[name] = {**({"meaning": rule.meaning} if rule and rule.meaning else {}),
+                     "homes": [{"id": h, "path": tree.path(h)} for h in t["homes"]], "fields": {f: describe_field(d) for f, d in defs.items()}}
         if t["later"]:
             out[name]["givenDeeper"] = [{"id": i, "path": tree.path(i), "levelsDown": depth} for i, depth in t["later"]]
-        required = rules.type(t["template"]).required if rules else None
-        if required:
-            out[name]["required"] = list(required)
-    return {"types": out}
+        if rule and rule.required:
+            out[name]["required"] = list(rule.required)
+        if rule and rule.record:
+            out[name]["record"] = {"title": rule.record.title, **({"needsOneOf": list(rule.record.needs_one_of)} if rule.record.needs_one_of else {})}
+        if rule and rule.web:
+            out[name]["fetches"] = rule.web.kind
+    own = [i for i in (rules.own_fields if rules else ()) if i in tree.notes and i not in {t["template"] for t in tree.types.values()}]
+    return {"types": out, **({"notesWithOwnFields": [{"id": i, "path": tree.path(i), "fields": {f: describe_field(d) for f, d in tree.definitions(i).items()}} for i in own]} if own else {})}
+
+
+def tree_arguments(p):
+    p.add_argument("--under", metavar="ID", help="only this note and what is below it")
+    p.add_argument("--system", action="store_true", help="include the system area, such as templates")
+
+
+@reads
+def show_tree(tree, a, rules):
+    """Print the note tree as it is now. Notes made from a template are counted, unless they hold notes of another kind."""
+    top, lines = tree.get(a.under)["noteId"] if a.under else tree.top, []
+    names = {t["template"]: name for name, t in tree.types.items()}
+    labels = rules.taxonomy_labels if rules else ()
+
+    def children(i):
+        return [c for c in tree.notes[i]["childNoteIds"] if c in tree.notes and (a.system or not (rules and rules.in_system(tree, c)))]
+
+    def made_from(i):
+        return next((x["value"] for x in tree.own(tree.notes[i]) if x["type"] == "relation" and x["name"] == "template"), None)
+
+    def counted(i):
+        """A note of a type that says nothing about the structure: no label, and nothing but such notes under it."""
+        own = {x["name"] for x in tree.own(tree.notes[i]) if x["type"] == "label"}
+        return made_from(i) in names and not own & set(labels) and not tree.types_given(i) and all(counted(c) for c in children(i))
+
+    def total(i):
+        return 1 + sum(total(c) for c in children(i))
+
+    def add(i, depth):
+        n = tree.notes[i]
+        about = [x["name"] for x in tree.own(n) if x["type"] == "label" and x["name"] in labels] + ([n["type"]] if n["type"] != "text" else [])
+        about += [f"new notes are of type {names[t]}" for t in tree.gives(i)[:1]] + ([f"in {len(tree.places(i))} places"] if len(tree.places(i)) > 1 else [])
+        lines.append(f"{'  ' * depth}{n['title']} [{i}]" + (f" ({', '.join(about)})" if about else ""))
+        few = {}
+        for c in children(i):
+            if counted(c):
+                kind = names[made_from(c)]
+                few[kind] = few.get(kind, 0) + total(c)
+            else:
+                add(c, depth + 1)
+        lines.extend(f"{'  ' * (depth + 1)}+ {count} of type {kind}" for kind, count in few.items())
+
+    add(top, 0)
+    return {"tree": lines}
 
 
 def find_arguments(p):

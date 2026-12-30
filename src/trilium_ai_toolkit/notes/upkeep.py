@@ -29,9 +29,10 @@ def show(client, a, rules):
                            "matches": sum(g.matches(tree, i) for i in tree.notes)}
     types = {}
     for t, rule in rules.types.items():
-        log = rule.daily_log
+        rec, web = rule.record, rule.web
         types[name(t)] = {"required": rule.required, "nests": rule.nests, "meaning": rule.meaning,
-                          **({"dailyLog": {"dateField": log.date_field, "heading": log.heading, "rows": log.rows}} if log else {})}
+                          **({"record": {"dateField": rec.date_field, "timeField": rec.time_field, "title": rec.title, "needsOneOf": rec.needs_one_of}} if rec else {}),
+                          **({"web": {"kind": web.kind, "fields": web.fields}} if web else {})}
     return {"holds": not problems, "problems": problems, "warnings": rules.warnings(tree),
             "areas": {"top": name(rules.top), "system": name(rules.system), "templates": name(rules.templates), "rulesCopy": name(rules.rules_copy)},
             "titles": {"unique": rules.unique_titles, "exempt": names(rules.exempt_titles), "taxonomyLabels": rules.taxonomy_labels},
