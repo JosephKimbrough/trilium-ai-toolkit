@@ -122,6 +122,9 @@ def test_missing_file_blocks_every_change(world, rules_path):
 
 @pytest.mark.parametrize("change, why", [
     (lambda t: t + "\n[oops", "not valid TOML"),
+    (lambda t: re.sub(r'(?m)^note_type = .*$', "", re.sub(r"(?m)^\[taxonomy\]$", "", t)) + "\n[taxonomy]\nnote_type = 'canvas'\n", "taxonomy.note_type: should be one of render"),
+    (lambda t: t + "\n[taxonomy.under]\nroot = 'canvas'\n", "taxonomy.under.root: should be one of render"),
+    (lambda t: t + "\n[taxonomy.under]\nnowhere = 'text'\n", "taxonomy.under: there is no note 'nowhere'"),
     (lambda t: "", "areas: missing"),
     (lambda t: t.replace("[areas]", "[area]"), "area: unknown setting"),
     (lambda t: re.sub(r"(?m)^system = .*$", "", t), "areas.system: missing"),

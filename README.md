@@ -60,6 +60,7 @@ There are two groups of commands for notes:
 | `revision list`, `read`, `restore` | See earlier versions, and bring back an earlier text. The current text is kept as a revision |
 | `attachment list`, `download`, `add`, `delete` | Work with the files and images of a note |
 | `template list`, `read`, `create`, `update`, `delete` | Work with templates |
+| `category create` | Make a place that holds other notes, such as a category |
 | `field set` | Add a field to the notes under a collection, or change one, such as its choices |
 | `rules show`, `create-copy`; `backup` | See below |
 
@@ -81,8 +82,22 @@ python -m trilium_ai_toolkit notes create --type diary --date 2026-01-31 --set r
 python -m trilium_ai_toolkit notes update ID --version V --set hour=21:10                  # the title follows
 ```
 
-- Two records of the same moment under one parent are refused. So is a title of your own.
+- Two records with the same title are refused, wherever they are, and the title comes from the moment. Set `unique_in_parent` for the type if its titles only have to be unique under one parent. Only then may the title leave out `{date}`.
+- A title of your own is refused.
 - If you change a date or time in Trilium itself, the title doesn't follow. The next `notes update` of that note corrects it.
+
+##### Records under a day
+
+With `day_type`, a record goes under the note for its day, such as `2026-01-31 Birds > Wren 08:15`:
+
+- `create` finds the day by its date. If there is none, it makes one and reports it in `alsoCreated`. If the record can't be saved, the new day is removed again.
+- A record always has the date of its day. To change it, `move` the record to the other day: the preview shows the new date. `update` refuses another date, and so does a day that has records.
+- The folder gives new days their template (`template create --home ID`), and the days theirs to the notes under them (`template create --home-below ID`). Days that exist already don't change.
+- `types` and `tree` count the days instead of listing them.
+
+#### Categories
+
+`notes category create --title T --level LABEL --under ID` makes a note for one level of your taxonomy, and labels it. The levels are `titles.taxonomy_labels` in the rules file, highest first; `[taxonomy]` says which note type a new one starts as. `--label` adds others, such as `iconClass`.
 
 #### Web pages
 
@@ -109,6 +124,13 @@ TRILIUM_RAW_WRITES=1 python -m trilium_ai_toolkit etapi calendar day 2026-01-31
 ```
 
 The lock is in `EtapiClient`, so it holds for Python scripts too. It guards against mistakes: a program that has the token can still get around it.
+
+### Upgrading from 0.3
+
+Nothing breaks: a rules file for 0.3 stays valid and means the same. Two things look different:
+
+- `types` no longer lists a home that is itself a note of another type, such as a day. It counts them in `homesOfType`.
+- `category create` takes `titles.taxonomy_labels` as the order of the levels, so put the highest first.
 
 ### Upgrading from 0.2
 

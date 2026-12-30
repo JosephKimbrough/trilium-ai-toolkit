@@ -2,7 +2,7 @@
 import json
 
 from ..etapi import ConfigError, EtapiClient, EtapiError
-from . import attachments, fetch, fields, places, reading, revisions, rules_file, templates, upkeep, writing
+from . import attachments, fetch, fields, places, reading, revisions, rules_file, taxonomy, templates, upkeep, writing
 from .tree import Stop
 
 COMMANDS = {
@@ -14,6 +14,7 @@ COMMANDS = {
     "clone": (places.clone_arguments, places.clone), "remove-place": (places.remove_place_arguments, places.remove_place),
     "backup": (upkeep.backup_arguments, upkeep.backup)}
 RULES_COMMANDS = {"show": (upkeep.show_arguments, upkeep.show), "create-copy": (upkeep.create_copy_arguments, upkeep.create_copy)}
+CATEGORY_COMMANDS = {"create": (taxonomy.create_arguments, taxonomy.create)}
 FIELD_COMMANDS = {"set": (fields.set_arguments, fields.set_field)}
 TEMPLATE_COMMANDS = {
     "list": (templates.list_arguments, templates.list_templates), "read": (templates.read_arguments, templates.read),
@@ -36,6 +37,7 @@ def register(groups):
             p.set_defaults(notes_fn=action)
 
     add(sub, COMMANDS)
+    add(sub.add_parser("category", help="make the places that hold other notes").add_subparsers(dest="category_cmd", required=True), CATEGORY_COMMANDS)
     add(sub.add_parser("field", help="define the fields of notes").add_subparsers(dest="field_cmd", required=True), FIELD_COMMANDS)
     add(sub.add_parser("template", help="work with templates").add_subparsers(dest="template_cmd", required=True), TEMPLATE_COMMANDS)
     add(sub.add_parser("revision", help="see and restore earlier versions of a note").add_subparsers(dest="revision_cmd", required=True), REVISION_COMMANDS)

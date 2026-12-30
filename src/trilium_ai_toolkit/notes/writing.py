@@ -16,9 +16,17 @@ def pair(text):
     return name, value
 
 
-def refuse_taken_title(tree, rules, title, where, but=None, hint="Update that one, or choose another title"):
-    """where: the note itself, or the one it goes under."""
-    if rules.unique_titles and not rules.title_exempt(tree, where):
+def refuse_taken_title(tree, rules, title, where, but=None, hint="Update that one, or choose another title", scope=None):
+    """where: the note itself, or the one it goes under. scope: as rules.title_scope gives it; a note that exists, but, brings its own."""
+    if rules.title_exempt(tree, where):
+        return
+    scope = scope or (rules.title_scope(tree, but) if but else None)
+    if scope:
+        rule, parents = scope
+        same = [c for p in parents for c in tree.notes[p]["childNoteIds"] if c != but and c in tree.notes and tree.notes[c]["title"].lower() == title.lower()]
+        if same:
+            raise Stop(f"There is already a note titled {title!r} there: {same[0]} ({tree.path(same[0])}). {hint} (rule {rule}).")
+    elif rules.unique_titles:
         same = [i for i, n in tree.notes.items() if i != but and n["title"].lower() == title.lower() and not rules.title_exempt(tree, i)]
         if same:
             raise Stop(f"There is already a note titled {title!r}: {same[0]} ({tree.path(same[0])}). "
@@ -82,8 +90,63 @@ def when(a, record, rule):
     return [(record.date_field, a.date or f"{now:%Y-%m-%d}"), *([(record.time_field, time)] if time else [])]
 
 
+def day_for(tree, rules, name, record, rule, date, wanted):
+    """Where a record goes that belongs under a day: (the day, None), or (None, how to make the day) if there is none."""
+    template, day_name = tree.kind(name)["template"], next((k for k, t in tree.types.items() if t["template"] == record.day_type), None)
+    if not day_name:
+        raise Stop(f"No note gives out the type that a {name} goes under (rule {rule}.record.day_type).")
+    if wanted:
+        parent_for(tree, rules, name, wanted)
+        day = rules.day(tree, wanted, record)
+        if not day:
+            raise Stop(f"A {name} goes under a {day_name}, and {tree.path(wanted)!r} is not one (rule {rule}.record.day_type).")
+        if day[1] != date:
+            raise Stop(f"{tree.path(wanted)!r} has the date {day[1]}, and this {name} {date}. Give the right --date, or leave out --parent.")
+        return wanted, None
+    found = [i for i in tree.notes if not rules.in_system(tree, i) and (day := rules.day(tree, i, record)) and day[1] == date]
+    if len(found) > 1:
+        raise Stop(f"There are {len(found)} notes for {date}. Pass --parent: " + ", ".join(f"{i} ({tree.path(i)})" for i in found))
+    if found:
+        return parent_for(tree, rules, name, found[0]), None
+    home, day_rules = parent_for(tree, rules, day_name, None), rules.type(record.day_type)
+    if not any(x["name"] == "child:child:template" and x["value"] == template for x in tree.given(home)):
+        raise Stop(f"{tree.path(home)!r} doesn't let a new {day_name} give out {name}. Set that with template update --home-below.")
+    defs, field = tree.fields_for(record.day_type, home), day_rules.record.date_field
+    fields = [(field, tree.check(defs, field, date))]
+    if day_rules.record.needs_one_of or set(day_rules.required) - {field}:
+        raise Stop(f"There is no {day_name} for {date} yet, and it needs more than a date. Create it first.")
+    title = day_rules.record.title_of(dict(fields), f"types.{record.day_type}")
+    refuse_taken_title(tree, rules, title, home, hint=f"It is not a {day_name} with that date, so look at it first")
+    return None, {"parent": home, "template": record.day_type, "title": title, "fields": fields, "defs": defs}
+
+
+def make(client, tree, parent, template, title, fields, defs, text=""):
+    """Create a note and return its ID. If a step fails, nothing is left behind."""
+    extra = {"type": "code", "mime": tree.notes[template]["mime"]} if is_markdown(tree.notes[template]) else {}
+    note_id = client.create_note(parent, title, content=text, **extra)["note"]["noteId"]
+    try:
+        if not any(x["type"] == "relation" and x["name"] == "template" for x in tree.own(client.get_note(note_id))):
+            client.create_attribute(note_id, "relation", "template", template)  # nested: the parent gives out no template
+        for k, v in fields:
+            client.create_attribute(note_id, defs[k]["kind"], k, v)
+        if text:
+            client.put_note_content(note_id, text)  # Trilium registers links only when text is saved to an existing note
+    except BaseException as e:
+        undo(client, note_id, title, e)
+        raise
+    return note_id
+
+
+def undo(client, note_id, title, e):
+    """Never leave a half-made note behind."""
+    try:
+        client.delete_note(note_id)
+    except EtapiError as e2:
+        raise Stop(f"Creating {title!r} failed ({e}), and the half-made note {note_id} may still be there because removing it failed too: {e2}")
+
+
 def create(client, a, rules):
-    """Create one note from the template for its type."""
+    """Create one note from the template for its type. A record that belongs under a day gets the note for that day, which is made if there is none."""
     tree = writable(client, rules)
     template = tree.kind(a.type)["template"]
     record, rule = rules.type(template).record, f"types.{template}"
@@ -92,13 +155,19 @@ def create(client, a, rules):
         raise Stop(f"--date and --time are for dated records, and a {a.type} isn't one. Use --set.")
     if not record and not (a.title or "").strip():
         raise Stop("Give a --title. It can't be empty.")
-    parent = parent_for(tree, rules, a.type, a.parent)
-    defs = tree.fields_for(template, parent)
+    parent, day = None, None
+    if record and record.day_type:
+        date = tree.check(tree.fields_of_type(template), *values[0])
+        parent, day = day_for(tree, rules, a.type, record, rule, date, a.parent)
+    else:
+        parent = parent_for(tree, rules, a.type, a.parent)
+    defs = {**day["defs"], **tree.fields_for(template, day["parent"])} if day else tree.fields_for(template, parent)
     clean = [(k, tree.check(defs, k, v)) for k, v in values]
     if record and record.needs_one_of and not {k for k, _ in clean} & set(record.needs_one_of):
         raise Stop(f"Give at least one of {', '.join(record.needs_one_of)} (rule {rule}.record.needs_one_of).")
     title = record.title_of(dict(clean), rule) if record else a.title.strip()
-    refuse_taken_title(tree, rules, title, parent, **({"hint": SAME_MOMENT} if record else {}))
+    scope = (f"{rule}.unique_in_parent", [parent] if parent else []) if rules.type(template).unique_in_parent else None
+    refuse_taken_title(tree, rules, title, parent or day["parent"], scope=scope, **({"hint": SAME_MOMENT} if record else {}))
     names = [k for k, _ in clean]
     for k in dict.fromkeys(names):
         if names.count(k) > 1 and not defs[k]["multi"]:
@@ -109,24 +178,22 @@ def create(client, a, rules):
     markdown = is_markdown(tree.notes[template])
     text = "" if not a.body else body_file(a.body) if markdown else tree.html(body_file(a.body))
     if a.dry_run:
-        return {"wouldCreate": title, "in": tree.path(parent), "fields": [list(f) for f in clean], "text": text or "(template text)"}
-    extra = {"type": "code", "mime": tree.notes[template]["mime"]} if markdown else {}
-    note_id = client.create_note(parent, title, content=text, **extra)["note"]["noteId"]
+        place = f"{tree.path(day['parent'])} > {day['title']}" if day else tree.path(parent)
+        return {"wouldCreate": title, "in": place, **({"wouldAlsoCreate": place} if day else {}), "fields": [list(f) for f in clean], "text": text or "(template text)"}
+    if day:
+        parent = make(client, tree, **day)
     try:
-        if not any(x["type"] == "relation" and x["name"] == "template" for x in tree.own(client.get_note(note_id))):
-            client.create_attribute(note_id, "relation", "template", template)  # nested: the parent gives out no template
-        for k, v in clean:
-            client.create_attribute(note_id, defs[k]["kind"], k, v)
-        if text:
-            client.put_note_content(note_id, text)  # Trilium registers links only when text is saved to an existing note
-        tree = Tree(client, rules.top)
-    except BaseException as e:
+        note_id = make(client, tree, parent, template, title, clean, defs, text)
         try:
-            client.delete_note(note_id)  # never leave a half-made note behind
-        except EtapiError as e2:
-            raise Stop(f"Creating {title!r} failed ({e}), and the half-made note {note_id} may still be there because removing it failed too: {e2}")
+            tree = Tree(client, rules.top)
+        except BaseException as e:
+            undo(client, note_id, title, e)
+            raise
+    except BaseException as e:
+        if day:
+            undo(client, parent, day["title"], e)
         raise
-    return {"created": summary(tree, note_id), "version": version(tree.notes[note_id])}
+    return {"created": summary(tree, note_id), "version": version(tree.notes[note_id]), **({"alsoCreated": summary(tree, parent)} if day else {})}
 
 
 # -- update -------------------------------------------------------------------------------------------
@@ -236,6 +303,16 @@ def update(client, a, rules):
         has = lambda values: any(values.get(k) for k in record.needs_one_of)
         if has(now) and not has(after):
             raise Stop(f"It needs at least one of {', '.join(record.needs_one_of)} (rule {rule}.record.needs_one_of). To remove the record, delete the note.")
+        date = after.get(record.date_field)
+        if not date:
+            raise Stop(f"This needs {record.date_field}: every record has a date (rule {rule}.record.date_field).")
+        wrong = rules.why_wrong_day(tree, a.id, date)
+        if wrong:
+            raise Stop(f"{wrong[0].upper() + wrong[1:]}. To put it on another day, use move.")
+        if date != now.get(record.date_field):
+            left = [c for c in n["childNoteIds"] if c in tree.notes and (sub := rules.record(tree, c)[1]) and rules.day(tree, a.id, sub) and tree.fields(c).get(sub.date_field) != date]
+            if left:
+                raise Stop(f"{record.date_field} can't change, because {len(left)} note(s) under it have the date of this day. Move those to the right day instead, or delete them first.")
         title = record.title_of(after, rule)
         if title != n["title"]:
             refuse_taken_title(tree, rules, title, a.id, but=a.id, hint="Two records can't be of the same moment")
@@ -303,14 +380,18 @@ def rename(client, a, rules):
     if not changes:
         return {"unchanged": f"No title under it contains {old!r}."}
 
-    if rules.unique_titles:
-        final = {}
-        for i, n in tree.notes.items():
-            if not rules.title_exempt(tree, i):
-                final.setdefault(titles.get(i, n["title"]).lower(), []).append(i)
-        clashes = sorted({t for t in titles.values() if len(final.get(t.lower(), [])) > 1})
-        if clashes:
-            raise Stop(f"These titles would not be unique (rule titles.unique): {', '.join(clashes)}.")
+    final, clashes = {}, {}
+    for i, n in tree.notes.items():
+        if not rules.title_exempt(tree, i):
+            final.setdefault(titles.get(i, n["title"]).lower(), []).append(i)
+    for i, t in titles.items():
+        same, scope = [j for j in final.get(t.lower(), []) if j != i], rules.title_scope(tree, i)
+        if scope:
+            same = [j for j in same if set(tree.notes[j]["parentNoteIds"]) & set(scope[1])]
+        if same and i in final[t.lower()] and (scope or rules.unique_titles):
+            clashes.setdefault(scope[0] if scope else "titles.unique", set()).add(t)
+    if clashes:
+        raise Stop("; ".join(f"These titles would not be unique (rule {rule}): {', '.join(sorted(found))}" for rule, found in clashes.items()) + ".")
 
     # Text is never edited, so say where the old name is still written.
     found = [n["noteId"] for n in client.search_notes(json.dumps(old, ensure_ascii=False))["results"]]

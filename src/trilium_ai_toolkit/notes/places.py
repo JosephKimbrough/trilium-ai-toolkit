@@ -49,11 +49,14 @@ def check_new_place(tree, rules, note_id, parent):
     if not kind:
         raise Stop(f"{n['title']!r} has no note type that a place gives out, so the toolkit can't tell where it belongs. Ask the user to do this in Trilium.")
     parent_for(tree, rules, kind, parent)
+    scope = rules.title_scope(tree, note_id)
+    if scope:
+        refuse_taken_title(tree, rules, n["title"], parent, but=note_id, scope=(scope[0], [parent]))
     if not rules.title_exempt(tree, parent):  # titles that could repeat where they were
-        new = [i for i in going if rules.title_exempt(tree, i)]
+        new = [i for i in going if rules.title_exempt(tree, i) and not (scope and i == note_id)]
         for i in new:
             refuse_taken_title(tree, rules, tree.notes[i]["title"], parent, but=i)
-        titles = [tree.notes[i]["title"].lower() for i in new]
+        titles = [tree.notes[i]["title"].lower() for i in new if not rules.title_scope(tree, i)]
         if rules.unique_titles and len(set(titles)) != len(titles):
             raise Stop("Some notes under it have the same title, which isn't allowed there (rule titles.unique).")
 
@@ -77,6 +80,22 @@ def check_fields(tree, note_id, leaving, parent):
                 tree.check(new, name, x["value"])
             elif name not in new and name not in left:
                 raise Stop(f"{m['title']!r} has a value for {name}, which is not a field there. Ask the user what should happen to it.")
+
+
+def new_date(tree, rules, note_id, parent):
+    """(field, attribute, date) if the note is a record that gets another date by going under this day, else None."""
+    rule, record = rules.record(tree, note_id)
+    day = rules.day(tree, parent, record) if record else None
+    if not day:
+        if record and record.day_type:
+            raise Stop(f"It goes under a note for a day, and {tree.path(parent)!r} is not one (rule {rule}.record.day_type).")
+        return None
+    name = record.date_field
+    if not day[1]:
+        raise Stop(f"{tree.path(parent)!r} has no {day[0]}, so the date of the note can't be set. Give it one first.")
+    if tree.fields(note_id).get(name) == day[1]:
+        return None
+    return name, next((x for x in tree.own(tree.notes[note_id]) if x["type"] == "label" and x["name"] == name), None), day[1]
 
 
 def take_out(client, tree, note_id, parent):
@@ -114,16 +133,27 @@ def move(client, a, rules):
     source = leaving_from(tree, n, a.source)
     check_new_place(tree, rules, a.id, a.to)
     check_fields(tree, a.id, source, a.to)
+    dated, extra, changes = new_date(tree, rules, a.id, a.to), [], {}
+    if dated:
+        name, held, date = dated
+        extra.append((f"{name}: {held['value'] if held else '(none)'} -> {date}", (lambda: client.patch_attribute(held["attributeId"], value=date)) if held
+                      else lambda: client.create_attribute(a.id, "label", name, date)))
+        rule, record = rules.record(tree, a.id)
+        title = record.title_of({**tree.fields(a.id), name: date}, rule)
+        if title != n["title"]:
+            refuse_taken_title(tree, rules, title, a.to, but=a.id, scope=(scope[0], [a.to]) if (scope := rules.title_scope(tree, a.id)) else None)
+            extra.append((f"title: {n['title']} -> {title}", lambda: client.patch_note(a.id, title=title)))
+        changes = {"alsoChanges": [what for what, _ in extra]}
     under = sorted(tree.path(i) for i in going if i != a.id)
-    plan = digest([a.id, a.version, source, a.to, sorted(going)])
-    report = {"note": n["title"], "from": tree.path(source), "to": tree.path(a.to), "alsoMoves": under}
+    plan = digest([a.id, a.version, source, a.to, sorted(going), [what for what, _ in extra]])
+    report = {"note": n["title"], "from": tree.path(source), "to": tree.path(a.to), "alsoMoves": under, **changes}
     if not a.confirm:
         return {"nothingMoved": "Ask the user, then rerun with --confirm PLAN.", "plan": plan, **report}
     if a.confirm != plan:
         raise Stop("This is not what was previewed. Run without --confirm and show the user the result.")
     old = next((b for b in map(client.get_branch, n["parentBranchIds"]) if b["parentNoteId"] == source), {})
     saved = {"backup": back_up_first(client, rules, "move")} if under else {}
-    done = save([(f"placed under {tree.path(a.to)}", lambda: client.create_branch(a.id, a.to, prefix=old.get("prefix") or None)),
+    done = save([(f"placed under {tree.path(a.to)}", lambda: client.create_branch(a.id, a.to, prefix=old.get("prefix") or None)), *extra,
                  (f"taken out of {tree.path(source)}", lambda: take_out(client, tree, a.id, source))])  # in this order, so it always has a place
     return finish(client, rules, a.id, done, saved)
 
@@ -142,6 +172,8 @@ def clone(client, a, rules):
     tree, n, going = start(client, a, rules, "cloned")
     check_new_place(tree, rules, a.id, a.to)
     check_fields(tree, a.id, None, a.to)
+    if new_date(tree, rules, a.id, a.to):
+        raise Stop("It has the date of the day it is under, so it can't be under another day as well. Use move.")
     if a.dry_run:
         return {"wouldPlace": n["title"], "under": tree.path(a.to), "places": tree.places(a.id), "alsoShows": sorted(tree.path(i) for i in going if i != a.id)}
     saved = {"backup": back_up_first(client, rules, "clone")} if len(going) > 1 else {}
@@ -229,9 +261,12 @@ def undelete(client, a, rules):
         if why:
             raise Stop(f"{x['current_title']!r} can't be restored under {tree.path(p)!r}: {why}.")
     others = {i: y["current_title"] for i, y in gone.items() if y["current_deleteId"] == x["current_deleteId"] and i != a.id}
-    for title in [x["current_title"], *others.values()]:
-        for p in places:
-            refuse_taken_title(tree, rules, title, p)
+    for p in places:
+        t = next(iter(tree.gives(p)), None)
+        refuse_taken_title(tree, rules, x["current_title"], p, scope=(f"types.{t}.unique_in_parent", [p]) if rules.type(t).unique_in_parent else None)
+        if not any(t.unique_in_parent for t in rules.types.values()):  # else a title may be free to repeat, which only shows once it is back
+            for title in others.values():
+                refuse_taken_title(tree, rules, title, p)
     plan = digest([a.id, x["current_deleteId"], x["current_title"], places, sorted(others.items())])
     report = {"note": x["current_title"], "under": [tree.path(p) for p in places], "deletedWithIt": sorted(others.values())}
     if not a.confirm:
@@ -263,6 +298,9 @@ def why_not_restored(before, after, rules, note_id, places):
     try:
         for i in set(after.notes) - set(before.notes):
             refuse_taken_title(after, rules, after.notes[i]["title"], i, but=i)
+            wrong = rules.why_wrong_day(after, i)
+            if wrong:
+                return f"{after.notes[i]['title']!r} no longer fits there: {wrong}"
     except Stop as e:
         return f"a title is taken: {e}"
     return None

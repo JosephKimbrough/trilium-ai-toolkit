@@ -1,5 +1,6 @@
 """Find and read notes. Never changes anything."""
 import re
+from collections import Counter
 from html.parser import HTMLParser
 
 from .tree import Stop, reads, summary, version
@@ -46,17 +47,26 @@ def types(tree, a, rules):
     for name, t in sorted(tree.types.items()):
         defs, rule = {**tree.definitions(t["template"]), **(tree.definitions(t["homes"][0]) if t["homes"] else {})}, rules and rules.type(t["template"])
         out[name] = {**({"meaning": rule.meaning} if rule and rule.meaning else {}),
-                     "homes": [{"id": h, "path": tree.path(h)} for h in t["homes"]], "fields": {f: describe_field(d) for f, d in defs.items()}}
+                     "homes": [{"id": h, "path": tree.path(h)} for h in t["homes"] if not made_below(tree, t, h)], "fields": {f: describe_field(d) for f, d in defs.items()}}
+        inside = Counter(tree.type_of(h) for h in t["homes"] if made_below(tree, t, h))
+        if inside:
+            out[name]["homesOfType"] = dict(inside)
         if t["later"]:
             out[name]["givenDeeper"] = [{"id": i, "path": tree.path(i), "levelsDown": depth} for i, depth in t["later"]]
         if rule and rule.required:
             out[name]["required"] = list(rule.required)
         if rule and rule.record:
-            out[name]["record"] = {"title": rule.record.title, **({"needsOneOf": list(rule.record.needs_one_of)} if rule.record.needs_one_of else {})}
+            out[name]["record"] = {"title": rule.record.title, **({"needsOneOf": list(rule.record.needs_one_of)} if rule.record.needs_one_of else {}),
+                                   **({"goesUnder": next((k for k, x in tree.types.items() if x["template"] == rule.record.day_type), rule.record.day_type)} if rule.record.day_type else {})}
         if rule and rule.web:
             out[name]["fetches"] = rule.web.kind
     own = [i for i in (rules.own_fields if rules else ()) if i in tree.notes and i not in {t["template"] for t in tree.types.values()}]
     return {"types": out, **({"notesWithOwnFields": [{"id": i, "path": tree.path(i), "fields": {f: describe_field(d) for f, d in tree.definitions(i).items()}} for i in own]} if own else {})}
+
+
+def made_below(tree, kind, home):
+    """Whether a home of this type is an ordinary note of another type, as a day is that holds entries. There can be any number of those."""
+    return bool(tree.type_of(home) and any(i in tree.all_above(home) for i, _ in kind["later"]))
 
 
 def tree_arguments(p):
@@ -80,21 +90,21 @@ def show_tree(tree, a, rules):
     def counted(i):
         """A note of a type that says nothing about the structure: no label, and nothing but such notes under it."""
         own = {x["name"] for x in tree.own(tree.notes[i]) if x["type"] == "label"}
-        return made_from(i) in names and not own & set(labels) and not tree.types_given(i) and all(counted(c) for c in children(i))
+        gives = all(made_below(tree, tree.types[names[t]], i) for t in tree.types_given(i))  # nothing that the notes above don't say already
+        return made_from(i) in names and not own & set(labels) and gives and all(counted(c) for c in children(i))
 
     def total(i):
-        return 1 + sum(total(c) for c in children(i))
+        return sum((total(c) for c in children(i)), Counter([names[made_from(i)]]))
 
     def add(i, depth):
         n = tree.notes[i]
         about = [x["name"] for x in tree.own(n) if x["type"] == "label" and x["name"] in labels] + ([n["type"]] if n["type"] != "text" else [])
         about += [f"new notes are of type {names[t]}" for t in tree.gives(i)[:1]] + ([f"in {len(tree.places(i))} places"] if len(tree.places(i)) > 1 else [])
         lines.append(f"{'  ' * depth}{n['title']} [{i}]" + (f" ({', '.join(about)})" if about else ""))
-        few = {}
+        few = Counter()
         for c in children(i):
             if counted(c):
-                kind = names[made_from(c)]
-                few[kind] = few.get(kind, 0) + total(c)
+                few += total(c)
             else:
                 add(c, depth + 1)
         lines.extend(f"{'  ' * (depth + 1)}+ {count} of type {kind}" for kind, count in few.items())

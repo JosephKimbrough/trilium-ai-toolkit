@@ -267,6 +267,37 @@ def rules(**changes):
     return dataclasses.replace(rules_file.load(EXAMPLE), **changes)
 
 
+# Records under a day, added to the library: a day of bird watching holds one note per sighting.
+DAY_RULES = """
+[types.tWatch.record]
+date_field = "seen"
+title = "{date} Birds"
+
+[types.tSighting]
+unique_in_parent = true
+
+[types.tSighting.record]
+date_field = "seen"
+time_field = "at"
+title = "{bird} {time}"
+needs_one_of = ["heads", "minutes"]
+day_type = "tWatch"
+"""
+
+
+def watched():
+    f = library()
+    f.add("tWatch", "moulds", "Watch", ("label", "template"), ("relation", "inherit", "tBase"))
+    f.add("tSighting", "moulds", "Sighting", ("label", "template"), ("relation", "inherit", "tBase"))
+    f.add("birds", "root", "Birds", shelf("birds"), field("seen", "single,date"), field("at", "single,time"), field("bird", "single,select,options=Wren;Crane"),
+          field("heads", "single,number"), field("minutes", "single,number"), ("relation", "child:template", "tWatch"), ("relation", "child:child:template", "tSighting"), type="render")
+    for day in ("2026-02-01", "2026-02-02"):
+        f.add(day[-2:], "birds", f"{day} Birds", ("relation", "template", "tWatch"), ("relation", "child:template", "tSighting"), ("label", "seen", day))
+        f.add(f"wren{day[-2:]}", day[-2:], "Wren 08:00", ("relation", "template", "tSighting"), ("label", "seen", day), ("label", "at", "08:00"), ("label", "bird", "Wren"), ("label", "heads", "2"))
+    f.writes = 0
+    return f
+
+
 # A second set of notes that shares no names, labels, types or structure with the first.
 BAND_RULES = """
 [areas]

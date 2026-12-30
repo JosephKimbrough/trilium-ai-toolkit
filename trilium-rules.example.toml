@@ -23,6 +23,14 @@ unique = true                     # no two notes with the same title, ignoring c
 exempt = ["machinery"]            # except in these areas
 taxonomy_labels = ["shelf"]       # labels that repeat the note's title, as in shelf=tuesday-club; rename updates them
 
+# What "notes category create" makes: a new note for a level of the taxonomy, such as a category.
+# taxonomy_labels above lists the levels, highest first. This table can be left out.
+[taxonomy]
+note_type = "book"       # what it starts as: render, book or text
+
+# [taxonomy.under]
+# clubs = "text"         # except under this note
+
 [fields]
 base_template = "tBase"  # every new template inherits it. "" = none
 defined_on = []          # other notes that may define fields of their own
@@ -60,6 +68,7 @@ meaning = "rating goes from 1 to 10. state says whether we have the book."
 
 [types.tPoem]
 nests = true             # a poem can go under another poem
+# unique_in_parent = true   # its titles may come up again under another parent
 
 # What "notes fetch" looks for on a web page about a book. kind is a schema.org type, such as Book, Movie, Product or Recipe.
 [types.tBook.web]
@@ -81,3 +90,20 @@ date_field = "day"
 time_field = "hour"                  # leave it out, with {time}, to allow one a day
 title = "{date} {time}"              # may name fields too, as in "{date} {time} {place}"
 needs_one_of = ["rain", "warmth"]    # a record has at least one of these
+
+# Records can also be collected per day: one note for the day, and the records under it. The day is a dated record too, without a time.
+# Its folder gives out the day's template, and with "template create --home-below" also the template for the notes under each day.
+#
+# [types.tWatch.record]
+# date_field = "seen"
+# title = "{date} Birds"
+#
+# [types.tSighting]
+# unique_in_parent = true          # needed to leave {date} out of the title below
+#
+# [types.tSighting.record]
+# date_field = "seen"
+# time_field = "at"
+# title = "{bird} {time}"
+# needs_one_of = ["heads"]
+# day_type = "tWatch"              # goes under the tWatch note of the same date, which "create" makes if there is none

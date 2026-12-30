@@ -43,9 +43,20 @@ def inherits(tree, template_id):
     return next((a["value"] for a in tree.own(tree.notes[template_id]) if a["type"] == "relation" and a["name"] == "inherit"), None)
 
 
-def giving(tree, home):
-    """The child:template relation a folder has itself."""
-    return [x for x in tree.own(tree.get(home)) if x["type"] == "relation" and x["name"] == "child:template"]
+BELOW = "child:child:template"
+
+
+def giving(tree, home, name="child:template"):
+    """The child:template relation a folder has itself, or the deeper form that reaches the notes under its new notes."""
+    return [x for x in tree.own(tree.get(home)) if x["type"] == "relation" and x["name"] == name]
+
+
+def check_free(tree, home, name="child:template", but=None):
+    """Whether the folder still has to be told to give out the template but. It gives out one per level."""
+    given = giving(tree, home, name)
+    if given and given[0]["value"] != but:
+        raise Stop(f"{tree.path(home)!r} already gives out a template{' to the notes under its new notes' if name == BELOW else ''}. Remove that one first.")
+    return not given
 
 
 def describe(tree, i):
@@ -105,6 +116,7 @@ def create_arguments(p):
     p.add_argument("--label", action="append", default=[], type=pair, metavar="NAME=VALUE", help="repeatable, e.g. iconClass='bx bx-file'")
     p.add_argument("--inherit", metavar="TEMPLATE", help="take the labels of this template too; default: the base template")
     p.add_argument("--home", action="append", default=[], metavar="ID", help="a folder that gives this template to new notes under it")
+    p.add_argument("--home-below", action="append", default=[], metavar="ID", help="a folder whose new notes give this template to the notes under them")
     p.add_argument("--dry-run", action="store_true")
 
 
@@ -117,15 +129,15 @@ def create(client, a, rules):
     for k, _ in a.label:
         check_label(rules, k)
     base = get(tree, rules, a.inherit) if a.inherit else rules.base_template or None
-    for home in a.home:
-        if giving(tree, home):
-            raise Stop(f"{tree.path(home)!r} already gives out a template. Remove that one first.")
+    homes = [(home, "child:template") for home in dict.fromkeys(a.home)] + [(home, BELOW) for home in dict.fromkeys(a.home_below)]
+    for home, name in homes:
+        check_free(tree, home, name)
     markdown = a.format == "markdown"
     text = body_file(a.body) if a.body else ""
     content = text if markdown or not text else tree.html(text)
     if a.dry_run:
         return {"wouldCreate": title, "in": tree.path(parent), "inherits": tree.notes[base]["title"] if base else None, "content": content}
-    saved = {"backup": back_up_first(client, rules, "template")} if len(a.home) > 1 else {}
+    saved = {"backup": back_up_first(client, rules, "template")} if len(homes) > 1 else {}
     note_id = client.create_note(parent, title, content=content, **({"type": "code", "mime": MARKDOWN} if markdown else {}))["note"]["noteId"]
     try:
         client.create_attribute(note_id, "label", "template", "")
@@ -133,8 +145,8 @@ def create(client, a, rules):
             client.create_attribute(note_id, "label", k, v)
         if base:
             client.create_attribute(note_id, "relation", "inherit", base)
-        for home in a.home:
-            client.create_attribute(home, "relation", "child:template", note_id)
+        for home, name in homes:
+            client.create_attribute(home, "relation", name, note_id)
     except EtapiError as e:
         try:
             client.delete_note(note_id)
@@ -156,6 +168,8 @@ def update_arguments(p):
     base.add_argument("--no-inherit", action="store_true")
     p.add_argument("--home", action="append", default=[], metavar="ID", help="give this template to new notes under a folder")
     p.add_argument("--remove-home", action="append", default=[], metavar="ID")
+    p.add_argument("--home-below", action="append", default=[], metavar="ID", help="have new notes under a folder give this template to the notes under them")
+    p.add_argument("--remove-home-below", action="append", default=[], metavar="ID")
     p.add_argument("--dry-run", action="store_true")
 
 
@@ -204,23 +218,21 @@ def update(client, a, rules):
         steps.append((f"inherits: {tree.notes[base]['title']}", lambda: client.create_attribute(i, "relation", "inherit", base)))
     if old and (a.no_inherit or (base and base != old[0]["value"])):
         steps.append(("stops inheriting the old base", lambda: client.delete_attribute(old[0]["attributeId"])))
-    for home in a.home:
-        given = giving(tree, home)
-        if given and given[0]["value"] != i:
-            raise Stop(f"{tree.path(home)!r} already gives out a template. Remove that one first.")
-        if not given:
-            steps.append((f"given to new notes under {tree.path(home)}", lambda h=home: client.create_attribute(h, "relation", "child:template", i)))
-    for home in a.remove_home:
-        given = [x for x in giving(tree, home) if x["value"] == i]
-        if not given:
-            raise Stop(f"{tree.path(home)!r} doesn't give out this template.")
-        steps.append((f"no longer given under {tree.path(home)}", lambda x=given[0]: client.delete_attribute(x["attributeId"])))
+    for name, add, remove, where in (("child:template", a.home, a.remove_home, "new notes under"), (BELOW, a.home_below, a.remove_home_below, "the notes below new notes under")):
+        for home in dict.fromkeys(add):
+            if check_free(tree, home, name, i):
+                steps.append((f"given to {where} {tree.path(home)}", lambda h=home, name=name: client.create_attribute(h, "relation", name, i)))
+        for home in dict.fromkeys(remove):
+            given = [x for x in giving(tree, home, name) if x["value"] == i]
+            if not given:
+                raise Stop(f"{tree.path(home)!r} doesn't give out this template to {where} it.")
+            steps.append((f"no longer given to {where} {tree.path(home)}", lambda x=given[0]: client.delete_attribute(x["attributeId"])))
     if not steps:
         return {"unchanged": "The template already looks like that."}
     used = len(pointing(tree, i, "template"))
     if a.dry_run:
         return {"wouldChange": [s for s, _ in steps], "usedBy": used}
-    folders = len({*a.home, *a.remove_home})
+    folders = len({*a.home, *a.remove_home, *a.home_below, *a.remove_home_below})
     saved = {"backup": back_up_first(client, rules, "template")} if in_use or folders > 1 or (folders and len(steps) > folders) else {}
     return {"changed": save(steps), **saved, "usedBy": used, "template": describe(Tree(client, rules.top), i)}
 

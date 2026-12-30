@@ -11,6 +11,7 @@ from .tree import Stop
 OPERATIONS = ("create", "update", "title", "rename", "delete", "fields")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 TOML = "text/x-toml"
+TAXONOMY_TYPES = ("render", "book", "text")  # what a new note of the taxonomy can be
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Record:
     title: str  # such as "{date} {time}"; a field can be named too
     time_field: str = ""  # without it, the title allows one record a day
     needs_one_of: tuple = ()  # fields of which a record has at least one
+    day_type: str = ""  # its records go under the note of this type (a template) that has the same date
 
     def names(self):
         """The fields the title is made from."""
@@ -72,6 +74,7 @@ class Web:
 class TypeRules:
     required: tuple = ()  # fields a note must have
     nests: bool = False  # its notes may go under another note of the same type
+    unique_in_parent: bool = False  # a title may come up again under another parent
     meaning: str = ""  # what an agent has to know to fill the fields in
     record: Record | None = None
     web: Web | None = None
@@ -87,7 +90,9 @@ class Rules:
     guards: tuple = ()
     unique_titles: bool = True
     exempt_titles: tuple = ()  # areas where titles may repeat
-    taxonomy_labels: tuple = ()  # labels whose value is the note's title as a slug; rename keeps them in step
+    taxonomy_labels: tuple = ()  # labels whose value is the note's title as a slug, highest level first; rename keeps them in step
+    taxonomy_type: str = "book"  # what a new note of the taxonomy starts as
+    taxonomy_under: dict = field(default_factory=dict)  # note -> what a new one starts as under that note
     types: dict = field(default_factory=dict)  # template -> TypeRules
     own_fields: tuple = ()  # notes, besides the base template, that may define fields
     guidance: tuple = ()  # rules that need judgment, for the agent to read
@@ -112,6 +117,30 @@ class Rules:
         """(rule, Record) for a note that is a record, else (None, None)."""
         return next(((f"types.{t}", self.type(t).record) for t in tree.templates_of(note_id) if self.type(t).record), (None, None))
 
+    def title_scope(self, tree, note_id):
+        """(rule, parents) if the note's title only has to be unique under its parents, else None."""
+        t = next((t for t in tree.templates_of(note_id) if self.type(t).unique_in_parent), None)
+        return (f"types.{t}.unique_in_parent", [p for p in tree.notes[note_id]["parentNoteIds"] if p in tree.notes]) if t else None
+
+    def day(self, tree, note_id, record):
+        """(field, date) if this note is a day that the records of another type go under, else None."""
+        if not record.day_type or record.day_type not in tree.templates_of(note_id):
+            return None
+        name = self.type(record.day_type).record.date_field
+        return name, tree.fields(note_id).get(name)
+
+    def why_wrong_day(self, tree, note_id, date=None):
+        """A record under a day has the date of that day. date: the one it is about to get."""
+        rule, record = self.record(tree, note_id)
+        if not record or not record.day_type:
+            return None
+        date = date or tree.fields(note_id).get(record.date_field)
+        for p in tree.notes[note_id]["parentNoteIds"]:
+            day = self.day(tree, p, record) if p in tree.notes else None
+            if day and day[1] != date:
+                return f"{record.date_field} has to be the date of the note it is under, {day[1]} (rule {rule}.record.day_type)"
+        return None
+
     def why_record(self, tree, note_id):
         """A record's title says when it was, so it changes only together with the fields it is made from."""
         rule, record = self.record(tree, note_id)
@@ -128,6 +157,7 @@ class Rules:
         return [(name, i) for name, i in (
             ("areas.top", self.top), ("areas.system", self.system), ("areas.templates", self.templates), ("areas.rules_copy", self.rules_copy),
             *(("titles.exempt", i) for i in self.exempt_titles),
+            *(("taxonomy.under", i) for i in self.taxonomy_under),
             ("fields.base_template", self.base_template), *(("fields.defined_on", i) for i in self.own_fields),
             *((f"protect.{g.name}", i) for g in self.guards for i in (*g.notes, *g.subtrees)), *(("types", i) for i in self.types)) if i]
 
@@ -151,6 +181,9 @@ class Rules:
                         out.append(f"types.{t}.record.{name}: {f!r} is not a field for one {kind}")
                 out += [f"types.{t}.record.title: {f!r} is a link or can have several values" for f in rec.names()
                         if f in known and (known[f]["multi"] or known[f]["kind"] == "relation")]
+                day = self.type(rec.day_type).record if rec.day_type and rec.day_type != t else None
+                if rec.day_type and (not day or day.time_field):
+                    out.append(f"types.{t}.record.day_type: {rec.day_type!r} is not another type in these rules with one record a day")
             out += [f"types.{t}.{name}: this type has no field {f!r}" for name, f in wanted if f not in known]
         if self.rules_copy in tree.notes:  # each backup replaces its text, so it must not be one of the user's notes
             n = tree.notes[self.rules_copy]

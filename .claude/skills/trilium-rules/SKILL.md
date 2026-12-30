@@ -48,7 +48,10 @@ These commands back up by themselves, right before the change: a rename, delete,
 - `delete` also decides on `move`, `clone` and `remove-place`. `create` also decides on the place a note is moved, cloned or restored to.
 - `update` also decides on restoring a revision, and on adding and deleting attachments.
 - `fields` decides on `field set` for the fields a note defines. Nothing else about the note's protection does.
-- `types.ID.record` makes a type a dated record: `create` and `update` make its title. `types.ID.web` says what `fetch` looks for.
+- `types.ID.record` makes a type a dated record: `create` and `update` make its title. With `day_type`, it goes under the note for its day and keeps that date.
+- `types.ID.unique_in_parent`: titles of this type may come up again under another parent.
+- `taxonomy` says what `category create` makes. `titles.taxonomy_labels` lists the levels, highest first.
+- `types.ID.web` says what `fetch` looks for.
 - The raw `etapi` commands check no rules, so they only read. `TRILIUM_RAW_WRITES=1` switches their writes on. Never set it to get past a refusal: tell the user what was refused, and use it only if they agree to that exact command.
 
 ## Make the note for the copy

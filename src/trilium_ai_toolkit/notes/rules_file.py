@@ -3,7 +3,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from .rules import OPERATIONS, PLACEHOLDER, Guard, Record, Rules, TypeRules, Web
+from .rules import OPERATIONS, PLACEHOLDER, TAXONOMY_TYPES, Guard, Record, Rules, TypeRules, Web
 from .tree import Stop
 
 # Always the toolkit's own folder: a setting for another place would be a way around the rules.
@@ -11,14 +11,15 @@ PATH = Path(__file__).resolve().parents[3] / "trilium-rules.toml"
 
 # Kinds: text; id (a note ID, or "" for none); flag; list (of texts); table. "!" = has to be there, so that a
 # section that got lost can't quietly take its protection with it.
-FILE = {"guidance": "list", "areas": "table!", "titles": "table!", "fields": "table!", "protect": "table!", "types": "table"}
+FILE = {"guidance": "list", "areas": "table!", "titles": "table!", "taxonomy": "table", "fields": "table!", "protect": "table!", "types": "table"}
 AREAS = {"top": "text!", "system": "id!", "templates": "id!", "rules_copy": "id"}
 TITLES = {"unique": "flag!", "exempt": "list", "taxonomy_labels": "list"}
+TAXONOMY = {"note_type": "text", "under": "table"}
 FIELDS = {"base_template": "id!", "defined_on": "list"}
 SELECTORS = ("notes", "subtrees", "types", "labels")
 PROTECT = {"reason": "text!", "blocks": "list!", **dict.fromkeys((*SELECTORS, "unless_types", "unless_labels"), "list")}
-TYPE = {"required": "list", "nests": "flag", "meaning": "text", "record": "table", "web": "table"}
-RECORD = {"date_field": "text!", "time_field": "text", "title": "text!", "needs_one_of": "list"}
+TYPE = {"required": "list", "nests": "flag", "unique_in_parent": "flag", "meaning": "text", "record": "table", "web": "table"}
+RECORD = {"date_field": "text!", "time_field": "text", "title": "text!", "needs_one_of": "list", "day_type": "text"}
 WEB = {"kind": "text!", "fields": "table!"}
 
 
@@ -78,8 +79,9 @@ class Reader:
             rec = got["record"] = self.take(got["record"], f"{where}.record", RECORD)
             if "title" in rec:
                 names = PLACEHOLDER.findall(rec["title"])
-                if "date" not in names or re.search(r"[{}]", PLACEHOLDER.sub("", rec["title"])):
-                    self.problems.append(f'{where}.record.title: should hold {{date}}, and may hold {{time}} and fields, as in "{{date}} {{time}}"')
+                dated = "date" in names or names and got.get("unique_in_parent")  # without the date, titles come up again on other days
+                if not dated or re.search(r"[{}]", PLACEHOLDER.sub("", rec["title"])):
+                    self.problems.append(f'{where}.record.title: should hold {{date}}, and may hold {{time}} and fields, as in "{{date}} {{time}}"; {{date}} can only be left out with unique_in_parent = true')
                 if ("time" in names) != ("time_field" in rec):
                     self.problems.append(f"{where}.record: time_field and {{time}} in the title go together")
         if "web" in got:
@@ -87,6 +89,13 @@ class Reader:
             if not web.get("fields", True) or not all(map(is_text, web.get("fields", {}).values())):
                 self.problems.append(f'{where}.web.fields: should say what the page calls each field, as in pages = "numberOfPages"')
         return got
+
+
+def taxonomy(r, table):
+    got = r.take(table, "taxonomy", TAXONOMY)
+    found = [("note_type", got.get("note_type", "book")), *((f"under.{k}", v) for k, v in got.get("under", {}).items())]
+    r.problems += [f"taxonomy.{k}: should be one of {', '.join(TAXONOMY_TYPES)}" for k, v in found if v not in TAXONOMY_TYPES]
+    return {"taxonomy_type": found[0][1], "taxonomy_under": got.get("under", {})}
 
 
 def parse(text):
@@ -99,6 +108,7 @@ def parse(text):
     top = r.take(data, "", FILE)
     areas, titles, fields = (r.take(top.get(name, {}), name, allowed) if name in top else {}
                              for name, allowed in (("areas", AREAS), ("titles", TITLES), ("fields", FIELDS)))
+    levels = taxonomy(r, top.get("taxonomy", {}))
     guards = [r.guard(k, v) for k, v in r.tables(top.get("protect", {}), "protect").items()]
     types = {k: r.type(k, v) for k, v in r.tables(top.get("types", {}), "types").items()}
     if r.problems:
@@ -108,7 +118,7 @@ def parse(text):
             if name in t:
                 t[name] = make(**t[name])
     return Rules(
-        **areas, unique_titles=titles["unique"], exempt_titles=titles.get("exempt", ()), taxonomy_labels=titles.get("taxonomy_labels", ()),
+        **areas, unique_titles=titles["unique"], exempt_titles=titles.get("exempt", ()), taxonomy_labels=titles.get("taxonomy_labels", ()), **levels,
         base_template=fields["base_template"], own_fields=fields.get("defined_on", ()), guards=tuple(Guard(**g) for g in guards),
         types={k: TypeRules(**t) for k, t in types.items()}, guidance=top.get("guidance", ()), text=text)
 

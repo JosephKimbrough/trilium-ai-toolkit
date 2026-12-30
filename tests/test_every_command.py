@@ -124,6 +124,7 @@ V = "--version {version}"
 TRIES = {
     "types": [""], "find": ["--type book --title a --text a --where rating>1 --under {id} --sort title --limit 1 --system"], "read": ["{id} --html"],
     "tree": ["--under {id} --system"], "fetch": ["https://example.com/x --type book --html {page} --out {new}", "https://example.com/x --for {id} --html {page}"],
+    "category create": ["--title New --level shelf --under {id} --label a=b --confirm PLAN"],
     "field set": ["{id} rating --type number --alias Stars --decimals 1 --show --single --confirm PLAN", "{id} extra --type select --options a;b --several --hide --confirm PLAN"],
     "create": ["--type book --title New --set state=owned --parent {id}", "--type poem --title New --parent {id}", "--type memo --title New --body {file} --parent {id}",
                "--type chapter --title New --parent {id}", "--type diary --date 2026-02-02 --time 08:15 --set rain=1 --parent {id}", "--type book --title New --set state=owned", "--type poem --title New --dry-run"],
@@ -138,9 +139,9 @@ TRIES = {
     "attachment list": ["{id}"], "attachment download": ["{att} --out {new}"], "attachment delete": [f"{{att}} {V} --confirm PLAN"],
     "attachment add": [f"{{id}} {V} --file {{file}}", f"{{id}} {V} --file {{file}} --title x.png --mime image/png", f"{{id}} {V} --file {{file}} --dry-run"],
     "template list": [""], "template read": ["{id}"], "template delete": [f"{{id}} {V} --confirm PLAN"],
-    "template create": ["--title New --format markdown --body {file} --label a=b --home {id}", "--title New --inherit {id} --dry-run"],
+    "template create": ["--title New --format markdown --body {file} --label a=b --home {id}", "--title New --home-below {id}", "--title New --inherit {id} --dry-run"],
     "template update": [f"{{id}} {V} --label a=b", f"{{id}} {V} --title New", f"{{id}} {V} --body {{file}}", f"{{id}} {V} --remove-label old", f"{{id}} {V} --inherit tSpare", f"{{id}} {V} --no-inherit",
-                        f"{{id}} {V} --home clubs", f"{{id}} {V} --remove-home novels", f"{{id}} {V} --label a=b --dry-run"],
+                        f"{{id}} {V} --home clubs", f"{{id}} {V} --remove-home novels", f"{{id}} {V} --home-below clubs", f"{{id}} {V} --remove-home-below series", f"{{id}} {V} --label a=b --dry-run"],
     "rules show": ["", "--file {rules}"], "rules create-copy": ["--confirm PLAN"], "backup": ["", "--name x"],
 }
 READS = {"types", "find", "read", "tree", "fetch", "revision list", "revision read", "attachment list", "attachment download", "template list", "template read", "rules show", "backup"}
@@ -232,7 +233,7 @@ def test_guarded_commands_keep_to_the_rules(command, attempt, rules_path, monkey
                 attempt(trilium, command, t, i)
                 now = trilium.state()
                 if command in OWN_AREA and rules:
-                    outside = lambda state: {k: (*v[:4], [a for a in v[4] if a[1] != "child:template"], v[5]) for k, v in state.items()
+                    outside = lambda state: {k: (*v[:4], [a for a in v[4] if a[1] not in ("child:template", "child:child:template")], v[5]) for k, v in state.items()
                                              if k != "machinery" and not {"machinery", "moulds"} & set(v[3])}
                     assert outside(now) == outside(before), (t, i)
                     trilium = full_library()

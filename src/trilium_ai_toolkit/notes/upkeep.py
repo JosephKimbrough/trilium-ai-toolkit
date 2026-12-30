@@ -30,12 +30,14 @@ def show(client, a, rules):
     types = {}
     for t, rule in rules.types.items():
         rec, web = rule.record, rule.web
-        types[name(t)] = {"required": rule.required, "nests": rule.nests, "meaning": rule.meaning,
-                          **({"record": {"dateField": rec.date_field, "timeField": rec.time_field, "title": rec.title, "needsOneOf": rec.needs_one_of}} if rec else {}),
+        types[name(t)] = {"required": rule.required, "nests": rule.nests, "uniqueInParent": rule.unique_in_parent, "meaning": rule.meaning,
+                          **({"record": {"dateField": rec.date_field, "timeField": rec.time_field, "title": rec.title, "needsOneOf": rec.needs_one_of,
+                                          **({"dayType": name(rec.day_type)} if rec.day_type else {})}} if rec else {}),
                           **({"web": {"kind": web.kind, "fields": web.fields}} if web else {})}
     return {"holds": not problems, "problems": problems, "warnings": rules.warnings(tree),
             "areas": {"top": name(rules.top), "system": name(rules.system), "templates": name(rules.templates), "rulesCopy": name(rules.rules_copy)},
             "titles": {"unique": rules.unique_titles, "exempt": names(rules.exempt_titles), "taxonomyLabels": rules.taxonomy_labels},
+            "taxonomy": {"noteType": rules.taxonomy_type, "under": {name(i): t for i, t in rules.taxonomy_under.items()}},
             "fields": {"baseTemplate": name(rules.base_template), "definedOn": names(rules.own_fields)},
             "protect": protect, "types": types, "guidance": rules.guidance}
 
