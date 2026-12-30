@@ -2,7 +2,7 @@
 import re
 from html.parser import HTMLParser
 
-from .tree import Stop, readable, summary, version
+from .tree import Stop, reads, summary, version
 
 CONDITION = re.compile(r"([A-Za-z]\w*)\s*(>=|<=|!=|=|>|<)\s*(.+)")
 
@@ -31,9 +31,9 @@ def types_arguments(p):
     pass
 
 
-def types(client, a, rules):
+@reads
+def types(tree, a, rules):
     """List note types, where they live and their fields."""
-    tree = readable(client, rules)
     out = {}
     for name, t in sorted(tree.types.items()):
         defs = {**tree.definitions(t["template"]), **(tree.definitions(t["homes"][0]) if t["homes"] else {})}
@@ -41,7 +41,7 @@ def types(client, a, rules):
                      "fields": {f: d["options"] or ("note" if d["kind"] == "relation" else d["type"]) for f, d in defs.items()}}
         if t["later"]:
             out[name]["givenDeeper"] = [{"id": i, "path": tree.path(i), "levelsDown": depth} for i, depth in t["later"]]
-        required = rules.required.get(t["template"]) if rules else None
+        required = rules.type(t["template"]).required if rules else None
         if required:
             out[name]["required"] = list(required)
     return {"types": out}
@@ -58,9 +58,9 @@ def find_arguments(p):
     p.add_argument("--system", action="store_true", help="include the system area, such as templates")
 
 
-def find(client, a, rules):
+@reads
+def find(tree, a, rules):
     """Find notes by type, title, field or text."""
-    tree = readable(client, rules)
     if a.type:
         tree.kind(a.type)
     conditions = []
@@ -79,7 +79,7 @@ def find(client, a, rules):
         words = re.sub(r"""["'`\\#~=*<>()]""", " ", a.text).strip()  # keep search operators out of the query
         if not words:
             raise Stop("No words to search for.")
-        ids &= {n["noteId"] for n in client.search_notes(f'"{words}"')["results"]}
+        ids &= {n["noteId"] for n in tree.client.search_notes(f'"{words}"')["results"]}
     hits = [i for i in ids if (a.system or not (rules and rules.in_system(tree, i)))
             and (not a.type or tree.type_of(i) == a.type)
             and (not a.title or a.title.lower() in tree.notes[i]["title"].lower()) and matches(tree, i, conditions)]
@@ -127,9 +127,9 @@ def read_arguments(p):
     p.add_argument("--html", action="store_true", help="the stored HTML instead of plain text (needed before update --replace)")
 
 
-def read(client, a, rules):
+@reads
+def read(tree, a, rules):
     """Read one note: fields, text, children, links and version."""
-    tree = readable(client, rules)
     n = tree.get(a.id)
     text = tree.content(a.id) if n["type"] in ("text", "code") else ""
     linked = [{"id": i, "title": m["title"], "as": x["name"]} for i, m in tree.notes.items() for x in tree.own(m)

@@ -2,7 +2,7 @@
 import re
 
 from ..etapi import EtapiError
-from .tree import CHILD_TEMPLATE, MARKDOWN, Stop, Tree, body_file, digest, is_markdown, readable, save, slug, version, writable
+from .tree import CHILD_TEMPLATE, MARKDOWN, Stop, Tree, body_file, digest, is_markdown, reads, save, slug, version, writable
 from .writing import pair
 
 RESERVED = ("template",)  # managed here, not with --label
@@ -11,7 +11,7 @@ FIELD = re.compile(r"(?:label|relation):(.*)")
 
 def folder(tree, rules):
     if not rules or not rules.templates:
-        raise Stop("The rules don't say which folder holds the templates.")
+        raise Stop("The rules don't say which folder holds the templates (rule areas.templates).")
     return tree.get(rules.templates)["noteId"]
 
 
@@ -69,16 +69,16 @@ def check_label(rules, name, template=None):
     if not re.fullmatch(r"[a-z][A-Za-z0-9]*", m[1]):
         raise Stop(f"{m[1]!r} is not a good field name: use camelCase, such as startDate.")
     if rules.base_template and template != rules.base_template and template not in rules.own_fields:
-        raise Stop(f"Fields are defined on the base template or on a folder, not on this template: {m[1]}.")
+        raise Stop(f"Fields are defined on the base template or on a folder, not on this template: {m[1]} (rule fields.defined_on).")
 
 
 def list_arguments(p):
     pass
 
 
-def list_templates(client, a, rules):
+@reads
+def list_templates(tree, a, rules):
     """List the templates, where each is given out and how many notes use it."""
-    tree = readable(client, rules)
     return {"templates": [describe(tree, i) for i in templates(tree, rules)]}
 
 
@@ -86,9 +86,9 @@ def read_arguments(p):
     p.add_argument("template", help="ID or title")
 
 
-def read(client, a, rules):
+@reads
+def read(tree, a, rules):
     """Read one template: its labels, stored text and version."""
-    tree = readable(client, rules)
     i = get(tree, rules, a.template)
     return {**describe(tree, i), "version": version(tree.notes[i]), "text": tree.content(i)}
 
@@ -186,7 +186,7 @@ def update(client, a, rules):
     old = [x for x in own if x["type"] == "relation" and x["name"] == "inherit"]
     base = get(tree, rules, a.inherit) if a.inherit else None
     if a.no_inherit and old and rules.base_template:
-        raise Stop("Every template has to inherit the base template, directly or through another.")
+        raise Stop("Every template has to inherit the base template, directly or through another (rule fields.base_template).")
     if base and base != inherits(tree, i):
         seen = base
         while seen in tree.notes:
@@ -231,7 +231,7 @@ def delete(client, a, rules):
     reasons = [f"{what['usedBy']} note(s) use it"] * bool(what["usedBy"]) \
         + [f"given out by {', '.join([*what['givenTo'], *what.get('givenDeeper', [])])}"] * bool(what["givenTo"] or what.get("givenDeeper")) \
         + [f"inherited by {', '.join(what['inheritedBy'])}"] * bool(what["inheritedBy"]) \
-        + ["it is the base template"] * (i == rules.base_template) \
+        + ["it is the base template (rule fields.base_template)"] * (i == rules.base_template) \
         + ["it has notes under it"] * bool(tree.notes[i]["childNoteIds"])
     if reasons:
         raise Stop(f"{what['title']!r} can't be deleted: {'; '.join(reasons)}.")

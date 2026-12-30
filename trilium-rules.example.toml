@@ -1,0 +1,74 @@
+# What agents may do to your notes. Copy this file to trilium-rules.toml, in the same folder, and make it yours.
+#
+# - Notes are named by ID, so renaming a note doesn't break a rule. Look IDs up with "notes find".
+#   The IDs here belong to a made-up library; real ones look like Vx3kTq9LmN2a.
+# - Check it with "python -m trilium_ai_toolkit notes rules show". Add --file DRAFT to check another file first.
+# - While this file is missing, invalid, or names a note that doesn't exist, notes can be read but not changed.
+# - [areas], [titles], [fields] and [protect] have to be there, even if there is nothing to put in them.
+
+# Rules that need judgment. They are only shown to the agent.
+guidance = [
+    "Ask before adding a field.",
+    "Record only what the user said.",
+]
+
+[areas]
+top = "root"             # work only under this note
+system = "machinery"     # templates, scripts and the like: agents can't change it, and searches skip it. "" = none
+templates = "moulds"     # the folder with the templates. "" = none
+# rules_copy = ""        # the note that "notes backup" saves this file to; "notes rules create-copy" makes it
+
+[titles]
+unique = true                     # no two notes with the same title, ignoring case
+exempt = ["machinery"]            # except in these areas
+taxonomy_labels = ["shelf"]       # labels that repeat the note's title, as in shelf=tuesday-club; rename updates them
+
+[fields]
+base_template = "tBase"  # every new template inherits it. "" = none
+defined_on = []          # other notes that may define fields of their own
+
+# Protected notes: one table per rule. A refusal quotes its name and reason.
+#   blocks: create (put a note under it), update, title (change it with update), rename, delete
+#   which notes: notes, subtrees (a note and everything under it), types, labels; any match counts
+#   exceptions: unless_types, unless_labels
+[protect.drawn-pages]
+reason = "it is a drawn page"
+blocks = ["update", "title", "delete"]
+types = ["render"]
+
+[protect.tables]
+reason = "it is a table"
+blocks = ["update", "title", "delete"]
+labels = ["collection"]
+
+[protect.shelves]
+reason = "it is part of the shelving"
+blocks = ["title", "delete"]
+labels = ["shelf"]
+
+[protect.shelf-text]
+reason = "it is part of the shelving"
+blocks = ["update"]
+labels = ["shelf"]
+unless_types = ["text"]
+
+# Note types, by the ID of their template. Only types with a rule of their own have to be listed.
+[types.tBook]
+required = ["state"]     # fields a note must have
+meaning = "rating goes from 1 to 10. state says whether we have the book."
+
+[types.tPoem]
+nests = true             # a poem can go under another poem
+
+# One note per day, titled by its date, with a table that is copied into the fields.
+# The toolkit checks these settings but can't write such notes yet.
+[types.tDiary]
+meaning = "One a day. rain is in millimetres."
+
+[types.tDiary.daily_log]
+date_field = "day"
+heading = "Readings"     # above the table
+
+[types.tDiary.daily_log.rows]    # field = "what its row is called", in order
+rain = "Rain (mm)"
+warmth = "Warmth"

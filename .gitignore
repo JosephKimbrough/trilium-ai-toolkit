@@ -13,3 +13,6 @@ __pycache__/
 # Secrets: scripts read these; never commit them
 .env
 .env.*
+
+# The user's own rules: personal. trilium-rules.example.toml is the public one
+/trilium-rules.toml

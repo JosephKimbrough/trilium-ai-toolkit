@@ -1,0 +1,53 @@
+---
+name: trilium-rules
+description: "Show and check the user's rules for their Trilium notes (trilium-rules.toml), back up Trilium, and make the note that keeps a copy of the rules. Use when a command was refused because of a rule, before changing the rules file, before changing several notes, when the user asks what agents may do, or when they ask for a backup."
+---
+
+# Rules and backups
+
+Run from the toolkit root with Python 3.11 or later. If the toolkit isn't installed, set `PYTHONPATH=src` first. Each command prints JSON. `{"stopped": "..."}` with exit code 1 means it was refused or failed: tell the user the reason, don't work around it.
+
+| Command | Does | Changes Trilium |
+|---|---|---|
+| `rules show` | Shows the rules and checks them against the notes | No |
+| `backup` | Saves the rules to their note, then copies the database on the server | Only the rules copy |
+| `rules create-copy` | Makes the note for the rules copy; needed once | Only with `--confirm` |
+
+## Show and check
+
+```bash
+python -m trilium_ai_toolkit notes rules show
+python -m trilium_ai_toolkit notes rules show --file DRAFT.toml
+```
+
+- `holds: false`: notes can be read but not changed until everything in `problems` is fixed.
+- `warnings`: a rule names a label or note type that no note has, perhaps a typing mistake.
+- `guidance`: the user's rules that need judgment. Follow them.
+
+## Change the rules
+
+1. Ask the user first. Never change a rule to get past a refusal.
+2. Write the new version to a draft outside the repo, check it with `--file`, and show the user the change.
+3. After they agree, edit `trilium-rules.toml`, run `rules show`, then `backup` to update the copy.
+
+## Back up
+
+```bash
+python -m trilium_ai_toolkit notes backup --name before-retagging
+```
+
+- `--name`: a short reason in lowercase letters, digits and hyphens. A timestamp is added.
+- `rulesCopy` says whether the copy was saved. A problem with the copy doesn't stop the backup.
+- Restoring is the user's job. Never do it for them.
+
+## Make the note for the copy
+
+```bash
+python -m trilium_ai_toolkit notes rules create-copy                  # shows what would be made
+python -m trilium_ai_toolkit notes rules create-copy --confirm PLAN   # makes it
+```
+
+1. Run without `--confirm`. Tell the user the title and place.
+2. After they agree, rerun with the `plan` from the preview.
+3. With their agreement, set `rules_copy` under `[areas]` in `trilium-rules.toml` to the ID in `created`.
+4. Run `rules show`, then `backup`. The copy is for safekeeping only: nothing reads it back.

@@ -14,11 +14,13 @@ def pair(text):
     return name, value
 
 
-def refuse_taken_title(tree, rules, title, but=None):
-    if rules.unique_titles:
-        same = [i for i, n in tree.notes.items() if i != but and n["title"].lower() == title.lower() and not rules.in_system(tree, i)]
+def refuse_taken_title(tree, rules, title, where, but=None):
+    """where: the note itself, or the one it goes under."""
+    if rules.unique_titles and not rules.title_exempt(tree, where):
+        same = [i for i, n in tree.notes.items() if i != but and n["title"].lower() == title.lower() and not rules.title_exempt(tree, i)]
         if same:
-            raise Stop(f"There is already a note titled {title!r}: {same[0]} ({tree.path(same[0])}). Update that one, or choose another title.")
+            raise Stop(f"There is already a note titled {title!r}: {same[0]} ({tree.path(same[0])}). "
+                       "Update that one, or choose another title (rule titles.unique).")
 
 
 # -- create -------------------------------------------------------------------------------------------
@@ -39,8 +41,10 @@ def parent_for(tree, rules, name, wanted):
     if wanted:
         tree.get(wanted)
         gives = tree.gives(wanted)
-        nested = template in rules.nesting and tree.type_of(wanted) == name and not gives
-        if gives[:1] != [template] and not nested:
+        same = tree.type_of(wanted) == name and not gives
+        if same and not rules.type(template).nests:
+            raise Stop(f"A {name} doesn't belong under another {name} (rule types.{template}.nests).")
+        if gives[:1] != [template] and not same:
             raise Stop(f"A {name} doesn't belong under {tree.path(wanted)!r}.")
         parent = wanted
     elif len(kind["homes"]) == 1:
@@ -60,19 +64,22 @@ def create(client, a, rules):
     """Create one note from the template for its type."""
     tree = writable(client, rules)
     template = tree.kind(a.type)["template"]
+    why = rules.why_log_type(template)
+    if why:
+        raise Stop(f"A {a.type} can't be created: {why}.")
     parent = parent_for(tree, rules, a.type, a.parent)
     defs, title = tree.fields_for(template, parent), a.title.strip()
     if not title:
         raise Stop("The title can't be empty.")
-    refuse_taken_title(tree, rules, title)
+    refuse_taken_title(tree, rules, title, parent)
     clean = [(k, tree.check(defs, k, v)) for k, v in a.set]
     names = [k for k, _ in clean]
     for k in dict.fromkeys(names):
         if names.count(k) > 1 and not defs[k]["multi"]:
             raise Stop(f"{k} takes one value.")
-    missing = [k for k in rules.required.get(template, ()) if k not in names]
+    missing = [k for k in rules.type(template).required if k not in names]
     if missing:
-        raise Stop(f"A {a.type} needs {', '.join(missing)}.")
+        raise Stop(f"A {a.type} needs {', '.join(missing)} (rule types.{template}.required).")
     markdown = is_markdown(tree.notes[template])
     text = "" if not a.body else body_file(a.body) if markdown else tree.html(body_file(a.body))
     if a.dry_run:
@@ -150,7 +157,7 @@ def update(client, a, rules):
         why = rules.why(tree, a.id, "title")
         if why:
             raise Stop(f"The title of {n['title']!r} can't be changed with update: {why}. Use rename.")
-        refuse_taken_title(tree, rules, title, but=a.id)
+        refuse_taken_title(tree, rules, title, a.id, but=a.id)
         steps.append((f"title: {n['title']} -> {title}", lambda: client.patch_note(a.id, title=title)))
 
     touched = [k for k, _ in a.set] + [u.split("=")[0] for u in a.unset]
@@ -178,9 +185,7 @@ def update(client, a, rules):
             raise Stop(f"{k} takes one value: use --set.")
         if v not in [x["value"] for x in held(k)]:
             steps.append((f"{k}: + {v}", lambda k=k, v=v: client.create_attribute(a.id, defs[k]["kind"], k, v)))
-    templates = [x["value"] for x in own if x["type"] == "relation" and x["name"] == "template"]
-    kind = tree.types.get(tree.type_of(a.id))
-    required = {k for t in [*templates, *([kind["template"]] if kind else [])] for k in rules.required.get(t, ())}
+    required = {k: t for t in tree.templates_of(a.id) for k in rules.type(t).required}
     for u in a.unset:
         k, eq, v = u.partition("=")
         if k not in defs:
@@ -189,7 +194,7 @@ def update(client, a, rules):
         if not gone:
             raise Stop(f"{k} has no {'value ' + repr(v) if eq else 'value of its own'} on this note.")
         if k in required and len(gone) == len(held(k)) and k not in [name for name, _ in a.add]:
-            raise Stop(f"{k} is required on this type of note, so it can't be removed.")
+            raise Stop(f"{k} is required on this type of note, so it can't be removed (rule types.{required[k]}.required).")
         for x in gone:
             steps.append((f"{k}: - {x['value']}", lambda x=x: client.delete_attribute(x["attributeId"])))
 
@@ -243,6 +248,9 @@ def rename(client, a, rules):
     for i, n in going.items():
         title = name.sub(lambda _: new, n["title"])
         if title != n["title"]:
+            why = rules.why_log(tree, i)
+            if why:
+                raise Stop(f"{n['title']!r} can't be renamed: {why}.")
             titles[i] = title
             changes.append({"id": i, "change": f"title: {n['title']} -> {title}"})
         for x in tree.own(n):  # the label that names this part of the taxonomy
@@ -255,11 +263,11 @@ def rename(client, a, rules):
     if rules.unique_titles:
         final = {}
         for i, n in tree.notes.items():
-            if not rules.in_system(tree, i):
+            if not rules.title_exempt(tree, i):
                 final.setdefault(titles.get(i, n["title"]).lower(), []).append(i)
-        clashes = sorted({t for t in titles.values() if len(final[t.lower()]) > 1})
+        clashes = sorted({t for t in titles.values() if len(final.get(t.lower(), [])) > 1})
         if clashes:
-            raise Stop(f"These titles would not be unique: {', '.join(clashes)}.")
+            raise Stop(f"These titles would not be unique (rule titles.unique): {', '.join(clashes)}.")
 
     # Text is never edited, so say where the old name is still written.
     found = [n["noteId"] for n in client.search_notes(json.dumps(old, ensure_ascii=False))["results"]]
@@ -296,9 +304,9 @@ def delete(client, a, rules):
     if version(n) != a.version:
         raise Stop("The note changed since you read it. Read it again before deleting.")
     going = tree.below(a.id)
-    blocked = [m["title"] for i, m in going.items() if rules.why(tree, i, "delete")]
+    blocked = [f"{m['title']}: {why}" for i, m in going.items() if (why := rules.why(tree, i, "delete"))]
     if blocked:
-        raise Stop(f"These notes under it are protected: {', '.join(blocked)}.")
+        raise Stop(f"These notes under it are protected: {'; '.join(blocked)}.")
     links = sorted({f"{tree.path(i)} ({x['name']})" for i, m in tree.notes.items() if i not in going
                     for x in tree.own(m) if x["type"] == "relation" and x["value"] in going})
     under = sorted(tree.path(i) for i in going if i != a.id)

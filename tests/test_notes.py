@@ -1,13 +1,11 @@
 """The guarded note commands against an in-memory Trilium."""
 import argparse
-import json
 import socket
 import sys
 
 import pytest
 
 from fake_trilium import FakeTrilium, ids_in, library, rules
-from trilium_ai_toolkit import cli
 from trilium_ai_toolkit.etapi import EtapiClient, EtapiError
 from trilium_ai_toolkit.notes import Guard, Stop, Tree, reading, templates, version, writing
 
@@ -94,7 +92,7 @@ def test_a_note_also_placed_in_the_system_area_is_protected(lib):
 
 def test_types_come_from_child_templates_at_any_depth(lib):
     found = note(lib, "types")["types"]
-    assert set(found) == {"book", "poem", "memo", "chapter"}
+    assert set(found) == {"book", "poem", "memo", "chapter", "diary"}
     assert found["book"]["homes"] == [{"id": "novels", "path": "Library > Fiction > Novels"}] and found["book"]["required"] == ["state"]
     assert found["book"]["fields"]["state"] == ["wanted", "owned"] and found["book"]["fields"]["sequelTo"] == "note" and "tag" in found["book"]["fields"]
     assert found["chapter"] == {"homes": [], "fields": {"tag": "text"}, "givenDeeper": [{"id": "series", "path": "Library > Series", "levelsDown": 2}]}
@@ -318,7 +316,7 @@ def edit(client, t, *argv, **kw):
 
 def test_template_list_shows_every_way_it_is_given(lib):
     found = {t["title"]: t for t in template(lib, "list")["templates"]}
-    assert len(found) == 6 and found["Book"]["usedBy"] == 3 and found["Book"]["inherits"] == "Common" and found["Memo"]["format"] == "markdown"
+    assert len(found) == 7 and found["Book"]["usedBy"] == 3 and found["Book"]["inherits"] == "Common" and found["Memo"]["format"] == "markdown"
     assert len(found["Memo"]["givenTo"]) == 2 and found["Chapter"]["givenDeeper"] == ["Library > Series (~child:child:template)"]
     with pytest.raises(Stop, match="which folder"):
         template(lib, "list", rules=None)
@@ -356,13 +354,6 @@ def test_new_base_field_reaches_every_type(lib):
 
 
 # -- command line and client ----------------------------------------------------------------------------
-
-def test_command_line_reads_but_does_not_write_yet(lib, monkeypatch, capsys):
-    monkeypatch.setattr(EtapiClient, "from_env", classmethod(lambda cls: lib))
-    assert cli.main(["notes", "find", "--type", "book"]) == 0 and json.loads(capsys.readouterr().out)["count"] == 3
-    assert cli.main(["notes", "create", "--type", "book", "--title", "X"]) == 1
-    assert "No rules are loaded" in json.loads(capsys.readouterr().out)["stopped"] and lib.writes == 0
-
 
 @pytest.mark.parametrize("error, warns", [(ConnectionRefusedError("refused"), False), (socket.gaierror("no host"), False), (TimeoutError("timed out"), True), (ConnectionResetError(), True)])
 def test_lost_write_says_it_may_have_been_saved(monkeypatch, error, warns):

@@ -41,7 +41,23 @@ python -m venv .venv
 
 The `etapi` group also has `note`, `revision`, `branch`, `attribute`, `attachment` and `calendar` subcommands; run `etapi --help` for the full list.
 
-The `notes` group (`types`, `find`, `read`, `create`, `update`, `rename`, `delete`, `template`) is in progress: until it can load a rules file, it only reads. Converting Markdown needs the optional packages: `pip install -e .[markdown]`.
+The `notes` group (`types`, `find`, `read`, `create`, `update`, `rename`, `delete`, `template`, `rules`, `backup`) checks every change against your rules file. Converting Markdown needs the optional packages: `pip install -e .[markdown]`.
+
+### Rules file
+
+`trilium-rules.toml`, in the toolkit root, says which notes are protected, which titles have to be unique, what each note type needs, and what else agents should know. It is personal, so git ignores it. Copy `trilium-rules.example.toml` to start.
+
+```powershell
+.venv\Scripts\python -m trilium_ai_toolkit notes rules show                 # show the rules and check them against your notes
+.venv\Scripts\python -m trilium_ai_toolkit notes rules show --file DRAFT    # check a draft first
+.venv\Scripts\python -m trilium_ai_toolkit notes rules create-copy          # once: make the note that backups save the rules to
+.venv\Scripts\python -m trilium_ai_toolkit notes backup --name before-x     # save the rules copy, then back up the database
+```
+
+- While the file is missing, invalid, or names a note that doesn't exist, notes can be read but not changed.
+- A refusal ends with the rule behind it, such as `(rule protect.tables)`.
+- The copy in Trilium is for safekeeping only. Nothing reads it back.
+- `etapi` commands don't check the rules, and `etapi backup` doesn't save the copy.
 
 Refreshing the llms files: run `manifest`, then `status`; if pages need summaries, `plan` writes batch files, an LLM summarizes them using `data/llms/prompts/summarize.md`, `merge` ingests the results, and `build` regenerates the outputs.
 ## Skills

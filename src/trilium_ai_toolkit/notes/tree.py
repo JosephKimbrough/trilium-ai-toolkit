@@ -1,4 +1,5 @@
 """The note tree, note types, field checks, and the fingerprint used to refuse stale edits."""
+import functools
 import hashlib
 import json
 import re
@@ -120,6 +121,17 @@ class Tree:
                 return names[given[0]]
         return None
 
+    def templates_of(self, note_id):
+        """The templates that make a note what it is: its own, and the one given out where it is."""
+        kind = self.types.get(self.type_of(note_id))
+        own = [a["value"] for a in self.own(self.notes[note_id]) if a["type"] == "relation" and a["name"] == "template"]
+        return list(dict.fromkeys([*own, *([kind["template"]] if kind else [])]))
+
+    def fields_of_type(self, template):
+        """The names of all fields a type can have: from its template and the notes that give it out."""
+        givers = [i for t in self.types.values() if t["template"] == template for i in (*t["homes"], *(i for i, _ in t["later"]))]
+        return {f for i in (template, *givers) for f in self.definitions(i)}
+
     def kind(self, name):
         if name not in self.types:
             raise Stop(f"Unknown type {name!r}. Types: {', '.join(sorted(self.types)) or 'none'}.")
@@ -238,15 +250,31 @@ def writable(client, rules):
     """The tree to change, once the rules are known to hold. Every writing command starts here."""
     if rules is None:
         raise Stop("No rules are loaded, so notes can be read but not changed.")
-    tree = Tree(client, rules.top)
-    problems = rules.problems(tree)
+    tree, problems = open_tree(client, rules)
     if problems:
         raise Stop(f"The rules don't match this Trilium, so nothing can be changed. {'; '.join(problems)}.")
     return tree
 
 
-def readable(client, rules):
-    return Tree(client, rules.top if rules else "root")
+def open_tree(client, rules):
+    """The tree, and what keeps the rules from being applied to it."""
+    if rules is None:
+        return Tree(client), []
+    try:
+        tree = Tree(client, rules.top)
+    except Stop:
+        return Tree(client), [f"areas.top: there is no note {rules.top!r}"]
+    return tree, rules.problems(tree)
+
+
+def reads(action):
+    """For a command that only reads. It gets the tree, works even when the rules don't hold, and then says so."""
+    @functools.wraps(action)
+    def run(client, a, rules):
+        tree, problems = open_tree(client, rules)
+        result = action(tree, a, rules)
+        return {"rulesWarning": f"Notes can be read but not changed, because the rules don't match this Trilium. {'; '.join(problems)}.", **result} if problems else result
+    return run
 
 
 def save(steps):
