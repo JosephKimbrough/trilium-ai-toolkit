@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from fake_trilium import EXAMPLE, FakeTrilium, library
+from fake_trilium import EXAMPLE, PAGE_RULES, FakeTrilium, library, paged, script, sheet
 from trilium_ai_toolkit import cli, docs
 from trilium_ai_toolkit.etapi import RAW_WRITES, EtapiClient, WritesOff
 from trilium_ai_toolkit.etapi import cli as etapi_cli
@@ -142,11 +142,20 @@ TRIES = {
     "template create": ["--title New --format markdown --body {file} --label a=b --home {id}", "--title New --home-below {id}", "--title New --inherit {id} --dry-run"],
     "template update": [f"{{id}} {V} --label a=b", f"{{id}} {V} --title New", f"{{id}} {V} --body {{file}}", f"{{id}} {V} --remove-label old", f"{{id}} {V} --inherit tSpare", f"{{id}} {V} --no-inherit",
                         f"{{id}} {V} --home clubs", f"{{id}} {V} --remove-home novels", f"{{id}} {V} --home-below clubs", f"{{id}} {V} --remove-home-below series", f"{{id}} {V} --label a=b --dry-run"],
+    "page list": [""], "page read": ["{id} --out {new}"], "page check": ["", "--page {id}"], "page publish": ["--confirm PLAN", "--page {id} --confirm PLAN"],
+    "page update": [f"{{id}} {V} --file {{code}} --confirm PLAN", f"{{id}} {V} --file {{code}} --with-same --confirm PLAN"],
+    "page create": ["{id} --confirm PLAN", "{id} --off --confirm PLAN"], "page refresh-fields": ["{id} --confirm PLAN"], "page register": ["late --note {id} --confirm PLAN"],
+    "page render": ["Rain --off --confirm PLAN", "Rain --on {id} --confirm PLAN", "New --file {code} --title New --set a={id} --on {id} --confirm PLAN"],
+    "page widget": ["Card --confirm PLAN", "Card --off --confirm PLAN", "New --file {code} --title New --set a={id} --uses el --confirm PLAN"],
+    "source list": [""], "source read": ["{id} --out {new}"], "source add": ["{code} --confirm PLAN", "{code} --folder Inks --confirm PLAN"],
+    "source update": [f"{{id}} {V} --file {{code}} --confirm PLAN", f"{{id}} {V} --replace e E --confirm PLAN"],
     "rules show": ["", "--file {rules}"], "rules create-copy": ["--confirm PLAN"], "backup": ["", "--name x"],
 }
-READS = {"types", "find", "read", "tree", "fetch", "revision list", "revision read", "attachment list", "attachment download", "template list", "template read", "rules show", "backup"}
-OWN_AREA = {"template create", "template update", "template delete", "rules create-copy"}  # the only way to change these notes, which every other command protects
-CLOSED = '\n[protect.everything]\nreason = "closed"\nsubtrees = ["root"]\nblocks = ["create", "update", "title", "rename", "delete", "fields"]\n'
+READS = {"types", "find", "read", "tree", "fetch", "revision list", "revision read", "attachment list", "attachment download", "template list", "template read", "rules show", "backup",
+         "page list", "page read", "page check", "source list", "source read"}
+OWN_AREA = {"template create", "template update", "template delete", "rules create-copy", "page update", "page publish", "page create", "page refresh-fields", "page register", "page render", "page widget",
+            "source add", "source update"}  # the only way to change these notes, which every other command protects
+CLOSED = '\n[protect.everything]\nreason = "closed"\nsubtrees = ["root"]\nblocks = ["create", "update", "title", "rename", "delete", "fields", "page"]\n'
 
 
 def test_every_guarded_command_is_tried():
@@ -157,9 +166,14 @@ def test_every_guarded_command_is_tried():
                 assert any(o in t for o in a.option_strings for t in TRIES[name]), f"try {name} with {a.option_strings[0]}"
 
 
-def full_library():
-    """The library, in which every note also has a revision and an attachment, one has two places, and one is deleted."""
-    f = library()
+def full_library(command=""):
+    """The library, with pages for the commands that need them, in which every note also has a revision and an attachment, one has two places, and one is deleted."""
+    f = paged() if on_pages(command) else library()
+    if on_pages(command):  # a list page that shows no fields yet
+        f.add("h-list", "press", "List Page", type="code", content=sheet())
+        f.add("s-list", "h-list", "List Script", type="code", content=script({"source": "novels", "fields": [], "dated": False}, f.text["ink-list"]))
+        f.text["ledger"] = f.text["ledger"].replace('{"ids": {', '{"ids": {"js:list:novels": "s-list", "html:list:novels": "h-list", ')
+    code = [i for i in f.n if on_pages(command) and within_pages(f, i)]  # has to stay as it is, or it would no longer be a page
     f.add("lost", "novels", "Lost")
     f.add("lost2", "lost", "Lost Too")
     f.delete_note("lost")
@@ -167,23 +181,36 @@ def full_library():
     for i in list(f.n):
         f.attach(i, "label", "old")
         f.create_revision(i)
-        f.text[i] += " now"
+        f.text[i] += " now" if i not in code else ""
         f.create_attachment(i, "file", "text/plain", f"{i}.txt", "x")
+    if code:  # something to publish
+        f.text["ink-lib"] = "// new\n"
     f.writes = 0
     return f
+
+
+def on_pages(command):
+    return command.split(" ")[0] in ("page", "source")
+
+
+def within_pages(f, i):
+    """The only notes in the system area that the page commands may change."""
+    return i == "ledger" or i in ("press", "inks") or any(within_pages(f, p) for p in f.n[i]["parentNoteIds"])
 
 
 @pytest.fixture
 def attempt(rules_path, tmp_path, monkeypatch, capsys):
     body = tmp_path / "body.md"
     body.write_text("plain", encoding="utf-8")
+    code = tmp_path / "code.js"
+    code.write_bytes(b"el('new');\n")
     page = tmp_path / "page.html"
     page.write_text('<script type="application/ld+json">{"@type": "Book", "name": "B", "description": "D"}</script>', encoding="utf-8")
     monkeypatch.setattr(rules_file, "parse", PARSE)
 
     def run(trilium, command, text, i):
         monkeypatch.setattr(EtapiClient, "from_env", classmethod(lambda cls: trilium))
-        values = {"id": i, "version": version(trilium.get_note(i)), "file": shlex.quote(body.as_posix()), "page": shlex.quote(page.as_posix()), "new": shlex.quote((tmp_path / "new").as_posix()), "rules": shlex.quote(rules_path.as_posix()),
+        values = {"id": i, "version": version(trilium.get_note(i)), "file": shlex.quote(body.as_posix()), "page": shlex.quote(page.as_posix()), "code": shlex.quote(code.as_posix()), "new": shlex.quote((tmp_path / "new").as_posix()), "rules": shlex.quote(rules_path.as_posix()),
                   "title": shlex.quote(trilium.n[i]["title"]), "rev": next(r["revisionId"] for r in trilium.get_note_revisions(i)), "att": next(x["attachmentId"] for x in trilium.get_note_attachments(i))}
         argv = ["notes", *command.split(), *shlex.split(text.format(**values))]
         if "PLAN" in argv:  # always the last argument
@@ -205,14 +232,15 @@ def changed(before, after):
 
 @pytest.mark.parametrize("command", GUARDED)
 def test_guarded_commands_keep_to_the_rules(command, attempt, rules_path, monkeypatch):
-    text = EXAMPLE.read_text(encoding="utf-8")
+    text = EXAMPLE.read_text(encoding="utf-8") + (PAGE_RULES if on_pages(command) else "")
+    full = functools.partial(full_library, command)
 
     # rules that allow it: a command that changes notes does so here, or the checks below would prove nothing
     rules_path.write_text(text, encoding="utf-8")
     wrote = False
-    for i in full_library().n:
+    for i in full().n:
         for t in TRIES[command]:
-            trilium = full_library()
+            trilium = full()
             before = trilium.state()
             attempt(trilium, command, t, i)
             wrote = wrote or bool(changed(before, trilium.state()))
@@ -222,7 +250,7 @@ def test_guarded_commands_keep_to_the_rules(command, attempt, rules_path, monkey
 
     # rules that protect every note, and no rules at all; the variable for raw writes makes no difference
     monkeypatch.setenv(RAW_WRITES, "1")
-    trilium = full_library()
+    trilium = full()
     before, targets = trilium.state(), list(trilium.n)
     for rules in (text + CLOSED, None):
         rules_path.write_text(rules, encoding="utf-8") if rules else rules_path.unlink()
@@ -232,11 +260,17 @@ def test_guarded_commands_keep_to_the_rules(command, attempt, rules_path, monkey
                     continue
                 attempt(trilium, command, t, i)
                 now = trilium.state()
-                if command in OWN_AREA and rules:
+                if on_pages(command) and command in OWN_AREA and rules:
+                    kept = {k for k in before if not within_pages(trilium, k) and k != "machinery"}
+                    assert {k: now[k] for k in kept} == {k: before[k] for k in kept}, (t, i)
+                    new = {k for k in now if k not in before}
+                    assert all(within_pages(trilium, k) or k in kept for k in new if "Inks" not in t), (t, i)
+                    trilium = full()
+                elif command in OWN_AREA and rules:
                     outside = lambda state: {k: (*v[:4], [a for a in v[4] if a[1] not in ("child:template", "child:child:template")], v[5]) for k, v in state.items()
                                              if k != "machinery" and not {"machinery", "moulds"} & set(v[3])}
                     assert outside(now) == outside(before), (t, i)
-                    trilium = full_library()
+                    trilium = full()
                 else:
                     assert now == before, (t, i)
     assert command in ("backup", *OWN_AREA) or not trilium.backups

@@ -1,6 +1,7 @@
 """An in-memory Trilium that answers like EtapiClient, filled with a made-up library."""
 import dataclasses
 import itertools
+import json
 import re
 from pathlib import Path
 
@@ -294,6 +295,64 @@ def watched():
     for day in ("2026-02-01", "2026-02-02"):
         f.add(day[-2:], "birds", f"{day} Birds", ("relation", "template", "tWatch"), ("relation", "child:template", "tSighting"), ("label", "seen", day))
         f.add(f"wren{day[-2:]}", day[-2:], "Wren 08:00", ("relation", "template", "tSighting"), ("label", "seen", day), ("label", "at", "08:00"), ("label", "bird", "Wren"), ("label", "heads", "2"))
+    f.writes = 0
+    return f
+
+
+# Scripted pages, added to the library: a printing press publishes them, and the inks are the code they share.
+PAGE_RULES = """
+[pages]
+published = "press"
+manifest = "ledger"
+sources = "inks"
+library = "ink-lib"
+style = "ink-css"
+list = "ink-list"
+folder = "ink-folder"
+container = "sheet"
+date_field = "day"
+"""
+LIB, CSS = "const el = x => `é ${x}`;\n", ".sheet { color: red; }\n"
+FRONT = "application/javascript;env=frontend"
+
+
+def script(settings, code, lib=LIB):
+    return f"const CFG = {json.dumps(settings)};\n{lib}\n{code}"
+
+
+def sheet(css=CSS):
+    return f'<style>\n{css}</style>\n<div class="sheet"></div>\n'
+
+
+def widget_code(settings, code, lib=LIB, css=CSS):
+    return f"const CFG = {json.dumps(settings)};\nconst CSS = {json.dumps(css)};\nfunction library(api) {{\n{lib}\nreturn {{ el }};\n}}\n{code}"
+
+
+def paged():
+    f = library()
+    f.add("inks", "machinery", "Inks")
+    for i, title, text in (("ink-lib", "lib.js", LIB), ("ink-css", "style.css", CSS), ("ink-list", "listing.js", "el(CFG.fields);\n"), ("ink-folder", "folder.js", "el(CFG.source);\n")):
+        f.add(i, "inks", title, type="code", mime="text/plain", content=text)
+    f.add("press", "machinery", "Press")
+    ids = {"old": "gone", "2026": "day1"}  # entries that have nothing to do with pages
+
+    def page(name, title, settings, code, shown=None):
+        f.add(f"h-{name}", "press", f"{title} Page", type="code", content=sheet())
+        f.add(f"s-{name}", f"h-{name}", f"{title} Script", type="code", mime=FRONT, content=script(settings, code))
+        ids.update({f"html:{name}": f"h-{name}", f"js:{name}": f"s-{name}"})
+        if shown:
+            f.attach(shown, "relation", "renderNote", f"h-{name}")
+
+    page("top", "Library", {"links": [["fiction", "Fiction"]]}, "el('top');\n", "root")
+    page("rhymes", "Poems", {"poems": "poems"}, "el('shelf');\n", "poems")
+    page("spare", "Spare", {"poems": "poems"}, "el('shelf');\n")  # the same code as Poems
+    page("late", "Late", {"clubs": "clubs"}, "el('late');\n")
+    ids = {k: v for k, v in ids.items() if not k.endswith(":late")}  # not in the manifest yet
+    f.add("rainPage", "press", "Rain Chart", type="code", mime="text/jsx", content='const CFG = {"diary": "rainy"};\nexport default () => <p/>;\n')
+    f.add("rainy", "root", "Rainy Days", ("relation", "renderNote", "rainPage"), shelf("rainy-days"), type="render")
+    f.add("card", "press", "Book Card", type="code", mime=FRONT, content=widget_code({"template": "tBook"}, "class Card {}\n"))
+    ids.update({"jsx:Rain": "rainPage", "was:Rain": "h-spare", "widget:Card": "card"})
+    f.add("ledger", "machinery", "Ledger", type="code", mime="application/json", content=json.dumps({"ids": ids, "prints": {"a": 1}}))
     f.writes = 0
     return f
 

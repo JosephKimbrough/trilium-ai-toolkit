@@ -3,7 +3,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from .rules import OPERATIONS, PLACEHOLDER, TAXONOMY_TYPES, Guard, Record, Rules, TypeRules, Web
+from .rules import OPERATIONS, PLACEHOLDER, TAXONOMY_TYPES, Guard, Pages, Record, Rules, TypeRules, Web
 from .tree import Stop
 
 # Always the toolkit's own folder: a setting for another place would be a way around the rules.
@@ -11,7 +11,7 @@ PATH = Path(__file__).resolve().parents[3] / "trilium-rules.toml"
 
 # Kinds: text; id (a note ID, or "" for none); flag; list (of texts); table. "!" = has to be there, so that a
 # section that got lost can't quietly take its protection with it.
-FILE = {"guidance": "list", "areas": "table!", "titles": "table!", "taxonomy": "table", "fields": "table!", "protect": "table!", "types": "table"}
+FILE = {"guidance": "list", "areas": "table!", "titles": "table!", "taxonomy": "table", "fields": "table!", "protect": "table!", "types": "table", "pages": "table"}
 AREAS = {"top": "text!", "system": "id!", "templates": "id!", "rules_copy": "id"}
 TITLES = {"unique": "flag!", "exempt": "list", "taxonomy_labels": "list"}
 TAXONOMY = {"note_type": "text", "under": "table"}
@@ -20,6 +20,7 @@ SELECTORS = ("notes", "subtrees", "types", "labels")
 PROTECT = {"reason": "text!", "blocks": "list!", **dict.fromkeys((*SELECTORS, "unless_types", "unless_labels"), "list")}
 TYPE = {"required": "list", "nests": "flag", "unique_in_parent": "flag", "meaning": "text", "record": "table", "web": "table"}
 RECORD = {"date_field": "text!", "time_field": "text", "title": "text!", "needs_one_of": "list", "day_type": "text"}
+PAGES = {"published": "text!", "manifest": "text!", **dict.fromkeys(("sources", "library", "style", "list", "folder"), "id"), "container": "text", "date_field": "text"}
 WEB = {"kind": "text!", "fields": "table!"}
 
 
@@ -98,6 +99,15 @@ def taxonomy(r, table):
     return {"taxonomy_type": found[0][1], "taxonomy_under": got.get("under", {})}
 
 
+def pages(r, top):
+    if "pages" not in top:
+        return None
+    got = r.take(top["pages"], "pages", PAGES)
+    if not re.fullmatch(r"[A-Za-z][\w-]*", got.get("container", "page")):
+        r.problems.append("pages.container: should be the name of one class, such as page")
+    return got
+
+
 def parse(text):
     """The rules in the text of a file. Stops with every problem found, not only the first."""
     try:
@@ -109,6 +119,7 @@ def parse(text):
     areas, titles, fields = (r.take(top.get(name, {}), name, allowed) if name in top else {}
                              for name, allowed in (("areas", AREAS), ("titles", TITLES), ("fields", FIELDS)))
     levels = taxonomy(r, top.get("taxonomy", {}))
+    paged = pages(r, top)
     guards = [r.guard(k, v) for k, v in r.tables(top.get("protect", {}), "protect").items()]
     types = {k: r.type(k, v) for k, v in r.tables(top.get("types", {}), "types").items()}
     if r.problems:
@@ -120,7 +131,7 @@ def parse(text):
     return Rules(
         **areas, unique_titles=titles["unique"], exempt_titles=titles.get("exempt", ()), taxonomy_labels=titles.get("taxonomy_labels", ()), **levels,
         base_template=fields["base_template"], own_fields=fields.get("defined_on", ()), guards=tuple(Guard(**g) for g in guards),
-        types={k: TypeRules(**t) for k, t in types.items()}, guidance=top.get("guidance", ()), text=text)
+        types={k: TypeRules(**t) for k, t in types.items()}, guidance=top.get("guidance", ()), pages=Pages(**paged) if paged else None, text=text)
 
 
 def load(path=None):

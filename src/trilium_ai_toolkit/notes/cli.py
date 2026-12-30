@@ -2,7 +2,7 @@
 import json
 
 from ..etapi import ConfigError, EtapiClient, EtapiError
-from . import attachments, fetch, fields, places, reading, revisions, rules_file, taxonomy, templates, upkeep, writing
+from . import attachments, fetch, fields, pages, places, reading, revisions, rules_file, sources, taxonomy, templates, upkeep, writing
 from .tree import Stop
 
 COMMANDS = {
@@ -26,6 +26,14 @@ ATTACHMENT_COMMANDS = {
     "list": (attachments.list_arguments, attachments.list_attachments), "download": (attachments.download_arguments, attachments.download),
     "add": (attachments.add_arguments, attachments.add), "delete": (attachments.delete_arguments, attachments.delete)}
 
+PAGE_COMMANDS = {
+    "list": (pages.list_arguments, pages.list_pages), "read": (pages.read_arguments, pages.read), "check": (pages.check_arguments, pages.check),
+    "update": (pages.update_arguments, pages.update), "publish": (pages.publish_arguments, pages.publish), "create": (pages.create_arguments, pages.create),
+    "refresh-fields": (pages.refresh_fields_arguments, pages.refresh_fields), "register": (pages.register_arguments, pages.register), "render": (pages.render_arguments, pages.render), "widget": (pages.widget_arguments, pages.widget)}
+SOURCE_COMMANDS = {
+    "list": (sources.list_arguments, sources.list_sources), "read": (sources.read_arguments, sources.read),
+    "add": (sources.add_arguments, sources.add), "update": (sources.update_arguments, sources.update)}
+
 
 def register(groups):
     sub = groups.add_parser("notes", help="find, read and change notes within the user's rules").add_subparsers(dest="cmd", required=True)
@@ -42,6 +50,8 @@ def register(groups):
     add(sub.add_parser("template", help="work with templates").add_subparsers(dest="template_cmd", required=True), TEMPLATE_COMMANDS)
     add(sub.add_parser("revision", help="see and restore earlier versions of a note").add_subparsers(dest="revision_cmd", required=True), REVISION_COMMANDS)
     add(sub.add_parser("attachment", help="work with the files and images of a note").add_subparsers(dest="attachment_cmd", required=True), ATTACHMENT_COMMANDS)
+    add(sub.add_parser("page", help="work with scripted pages").add_subparsers(dest="page_cmd", required=True), PAGE_COMMANDS)
+    add(sub.add_parser("source", help="work with the code that scripted pages share").add_subparsers(dest="source_cmd", required=True), SOURCE_COMMANDS)
     add(sub.add_parser("rules", help="show and check the rules").add_subparsers(dest="rules_cmd", required=True), RULES_COMMANDS)
 
 

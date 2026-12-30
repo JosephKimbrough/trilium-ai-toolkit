@@ -35,9 +35,24 @@ note_type = "book"       # what it starts as: render, book or text
 base_template = "tBase"  # every new template inherits it. "" = none
 defined_on = []          # other notes that may define fields of their own
 
+# Scripted pages, for the "notes page" and "notes source" commands. Leave the table out if you have none.
+# Those commands can change notes in these places, although they are in the system area, so nothing else may be in them.
+#
+# [pages]
+# published = "press"      # the folder with the notes that run: HTML notes with their script under them, JSX notes and widgets
+# manifest = "ledger"      # a JSON code note that says which notes belong to which page: {"ids": {"html:NAME": "ID", "js:NAME": "ID"}}
+# sources = "inks"         # the folder with the code that pages share, as plain text; "notes source add" makes it
+# library = "ink-lib"      # goes before the code of each page
+# style = "ink-css"        # the style sheet of each page
+# list = "ink-list"        # the code of a new page for a place that gives out a note type
+# folder = "ink-folder"    # the code of a new page for any other place
+# container = "sheet"      # the class of the element that pages draw in; default: page
+# date_field = "day"       # a list page of notes with this field gets dated = true in its settings
+
 # Protected notes: one table per rule. A refusal quotes its name and reason.
 #   blocks: create (put a note under it), update (also revisions and attachments), title (change it with update), rename,
-#           delete (also move, clone and remove-place), fields (change the fields it defines, with field set)
+#           delete (also move, clone and remove-place), fields (change the fields it defines, with field set),
+#           page (change which scripted page it shows, with page create and page render)
 #   which notes: notes, subtrees (a note and everything under it), types, labels; any match counts
 #   exceptions: unless_types, unless_labels
 [protect.drawn-pages]

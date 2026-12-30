@@ -7,8 +7,9 @@ from dataclasses import dataclass, field
 
 from .tree import Stop
 
-# create: put a note under it; title: change it with update; fields: change the fields it defines for the notes under it
-OPERATIONS = ("create", "update", "title", "rename", "delete", "fields")
+# create: put a note under it; title: change it with update; fields: change the fields it defines for the notes under it;
+# page: change which scripted page it shows
+OPERATIONS = ("create", "update", "title", "rename", "delete", "fields", "page")
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
 TOML = "text/x-toml"
 TAXONOMY_TYPES = ("render", "book", "text")  # what a new note of the taxonomy can be
@@ -81,6 +82,24 @@ class TypeRules:
 
 
 @dataclass(frozen=True)
+class Pages:
+    """Scripted pages: where their notes are, and the code they share. All but the names are note IDs."""
+    published: str  # the folder with the notes that run
+    manifest: str  # the JSON note that says which note belongs to which page
+    sources: str = ""  # the folder with the shared code, as plain text that doesn't run
+    library: str = ""  # goes before the code of each page
+    style: str = ""  # the style sheet of each page
+    list: str = ""  # the code of a new page for a place that gives out a note type
+    folder: str = ""  # the code of a new page for any other place
+    container: str = "page"  # the class of the element that a page draws in
+    date_field: str = ""  # a list page of notes with this field gets dated = true
+
+    def shared(self):
+        """(setting, note ID) of the shared code that is there."""
+        return [(k, i) for k in ("library", "style", "list", "folder") if (i := getattr(self, k))]
+
+
+@dataclass(frozen=True)
 class Rules:
     top: str = "root"  # work only under this note
     system: str = ""  # templates, scripts and the like: protected and hidden from searches
@@ -95,6 +114,7 @@ class Rules:
     taxonomy_under: dict = field(default_factory=dict)  # note -> what a new one starts as under that note
     types: dict = field(default_factory=dict)  # template -> TypeRules
     own_fields: tuple = ()  # notes, besides the base template, that may define fields
+    pages: Pages | None = None
     guidance: tuple = ()  # rules that need judgment, for the agent to read
     text: str = field(default="", repr=False)  # the file itself
 
@@ -159,7 +179,8 @@ class Rules:
             *(("titles.exempt", i) for i in self.exempt_titles),
             *(("taxonomy.under", i) for i in self.taxonomy_under),
             ("fields.base_template", self.base_template), *(("fields.defined_on", i) for i in self.own_fields),
-            *((f"protect.{g.name}", i) for g in self.guards for i in (*g.notes, *g.subtrees)), *(("types", i) for i in self.types)) if i]
+            *((f"protect.{g.name}", i) for g in self.guards for i in (*g.notes, *g.subtrees)), *(("types", i) for i in self.types),
+            *((f"pages.{k}", getattr(self.pages, k)) for k in ("published", "manifest", "sources") if self.pages), *((f"pages.{k}", i) for k, i in (self.pages.shared() if self.pages else ()))) if i]
 
     def problems(self, tree):
         """Rules that can't be applied to these notes. They would protect nothing without anyone noticing, so they block every change."""
@@ -189,6 +210,26 @@ class Rules:
             n = tree.notes[self.rules_copy]
             if not self.in_system(tree, self.rules_copy) or n["type"] != "code" or n.get("mime") != TOML:
                 out.append(f"areas.rules_copy: {n['title']!r} is not a TOML code note in the system area")
+        return out + self.page_problems(tree)
+
+    def page_problems(self, tree):
+        """The page commands may write in these places, so nothing else of the system area can be in them."""
+        p = self.pages
+        if not p or any(i not in tree.notes for name, i in self.named() if name.startswith("pages.")):
+            return []  # what is missing is reported already
+        out = [f"pages.{k}: {tree.notes[i]['title']!r} is not below the system area (areas.system)"
+               for k in ("published", "manifest", "sources") if (i := getattr(p, k)) and (i == self.system or not self.in_system(tree, i))]
+        others = {"areas.templates": self.templates, "areas.rules_copy": self.rules_copy, **{f"pages.{k}": getattr(p, k) for k in ("published", "manifest", "sources")}}
+        for k in ("published", "sources"):
+            area = getattr(p, k)
+            out += [f"pages.{k}: holds the note of {name}, which has to be elsewhere" for name, i in others.items()
+                    if area and i in tree.notes and name != f"pages.{k}" and within(tree, i, (area,))]
+        n = tree.notes[p.manifest]
+        if (n["type"], n.get("mime")) != ("code", "application/json"):
+            out.append(f"pages.manifest: {n['title']!r} is not a JSON code note")
+        for k, i in p.shared():
+            if tree.notes[i]["type"] != "code" or p.sources not in tree.notes[i]["parentNoteIds"]:
+                out.append(f"pages.{k}: {tree.notes[i]['title']!r} is not a code note directly in the folder of pages.sources")
         return out
 
     def warnings(self, tree):

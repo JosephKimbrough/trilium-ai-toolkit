@@ -101,11 +101,11 @@ def restore(client, a, rules):
         return {"restored": tree.path(i), **report, "problem": f"The text was saved, but the note couldn't be read back: {e}"}
 
 
-def keep_current(client, n):
+def keep_current(client, n, what="restored"):
     """Save the text of now as a revision, and make sure that it is there: a note can be set to keep none."""
     i = n["noteId"]
     before = {r["revisionId"] for r in client.get_note_revisions(i)}
     client.create_revision(i)
     after = client.get_note_revisions(i)
     if not any(r["revisionId"] not in before or r["blobId"] == n["blobId"] for r in after):
-        raise Stop("Nothing was restored, because Trilium didn't keep the current text as a revision. The note may be set to keep none.")
+        raise Stop(f"Nothing was {what}, because Trilium didn't keep the current text as a revision. The note may be set to keep none.")

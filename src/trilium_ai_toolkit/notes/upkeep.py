@@ -1,4 +1,6 @@
 """Show and check the rules, keep a copy of them in Trilium, and back up."""
+import dataclasses
+
 from ..etapi import EtapiError, backup_name
 from . import rules_file
 from .rules import TOML
@@ -39,6 +41,7 @@ def show(client, a, rules):
             "titles": {"unique": rules.unique_titles, "exempt": names(rules.exempt_titles), "taxonomyLabels": rules.taxonomy_labels},
             "taxonomy": {"noteType": rules.taxonomy_type, "under": {name(i): t for i, t in rules.taxonomy_under.items()}},
             "fields": {"baseTemplate": name(rules.base_template), "definedOn": names(rules.own_fields)},
+            **({"pages": {k: name(v) if k not in ("container", "date_field") else v for k, v in dataclasses.asdict(rules.pages).items() if v}} if rules.pages else {}),
             "protect": protect, "types": types, "guidance": rules.guidance}
 
 

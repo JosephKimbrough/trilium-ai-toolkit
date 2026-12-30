@@ -40,14 +40,16 @@ python -m trilium_ai_toolkit notes backup --name before-retagging
 - `rulesCopy` says whether the copy was saved. A problem with the copy doesn't stop the backup.
 - Restoring is the user's job. Never do it for them.
 
-These commands back up by themselves, right before the change: a rename, delete, undelete, move, clone or `remove-place` that affects several notes; a change to a template in use; `field set`; and deleting an attachment. The name is in `backup`. If the backup fails, nothing is changed. Make one yourself before a series of separate commands.
+These commands back up by themselves, right before the change: a rename, delete, undelete, move, clone or `remove-place` that affects several notes; a change to a template in use; `field set`; deleting an attachment; `source add`; and every `page` command that changes something, except `page refresh-fields` and `page update` of a single page. The name is in `backup`. If the backup fails, nothing is changed. Make one yourself before a series of separate commands.
 
 ## What the rules cover
 
-- Every `notes` command that changes something. `protect` names the operations: `create`, `update`, `title`, `rename`, `delete` and `fields`.
+- Every `notes` command that changes something. `protect` names the operations: `create`, `update`, `title`, `rename`, `delete`, `fields` and `page`.
 - `delete` also decides on `move`, `clone` and `remove-place`. `create` also decides on the place a note is moved, cloned or restored to.
 - `update` also decides on restoring a revision, and on adding and deleting attachments.
 - `fields` decides on `field set` for the fields a note defines. Nothing else about the note's protection does.
+- `page` decides on `page create` and `page render` for the note that shows the page. Nothing else about the note's protection does.
+- `pages` names the notes of the scripted pages. The `page` and `source` commands can change only those in the system area.
 - `types.ID.record` makes a type a dated record: `create` and `update` make its title. With `day_type`, it goes under the note for its day and keeps that date.
 - `types.ID.unique_in_parent`: titles of this type may come up again under another parent.
 - `taxonomy` says what `category create` makes. `titles.taxonomy_labels` lists the levels, highest first.

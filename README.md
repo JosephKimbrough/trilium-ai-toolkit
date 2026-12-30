@@ -62,6 +62,8 @@ There are two groups of commands for notes:
 | `template list`, `read`, `create`, `update`, `delete` | Work with templates |
 | `category create` | Make a place that holds other notes, such as a category |
 | `field set` | Add a field to the notes under a collection, or change one, such as its choices |
+| `page list`, `read`, `check`, `update`, `publish`, `create`, `refresh-fields`, `register`, `render`, `widget` | Work with [scripted pages](#scripted-pages) |
+| `source list`, `read`, `add`, `update` | Work with the code that scripted pages share |
 | `rules show`, `create-copy`; `backup` | See below |
 
 - **Previews:** commands that can lose something show what would happen and print a `plan`. Run them again with `--confirm PLAN` to go ahead. `create`, `update`, `clone`, `attachment add` and the template commands have `--dry-run`.
@@ -109,6 +111,26 @@ The type's `web` setting says which kind of [schema.org](https://schema.org) dat
 
 `notes field set ID NAME` defines a field on a note that gives out a note type. It refuses if a value that exists doesn't fit. `protect` can block it with the operation `fields`.
 
+#### Scripted pages
+
+A scripted page is a render note that shows a script. The script starts with a settings line (`const CFG = {...};`), then has the shared library, then the page's own code. A JSX page has only its settings line and its own code.
+
+- **A page's own code** exists only in Trilium. Save it with `page read PAGE --out FILE`, edit the file, and put it back with `page update PAGE --version V --file FILE`.
+- **Shared code** (library, style sheet, and the code of list and folder pages) is in plain text notes, which Trilium never runs. `source update` changes one and lists the pages that use it. `page publish` then updates those pages.
+- **`page create ID`** gives a category its first page. `--off` shows the table or folder again.
+- **`page refresh-fields PAGE`** has a list page show the fields its category has now. Use it after `field set`; `page check` lists the pages that need it in `fieldsBehind`.
+- **`page render`** shows a JSX page on a note, or switches back. **`page widget`** switches a widget on or off. Both can also make a new one.
+- **`page register`** adds a page that you made in Trilium to the manifest.
+
+What to know:
+
+- The settings line stays as it is, and a page where it is missing or wrong is refused. Only `page refresh-fields` changes it, and only the list of fields in it: new fields come last, and the order of the others stays.
+- To update shared code, the toolkit has to recognize the old version in each page. It compares with the revisions of the source, so a page whose shared part was edited by hand is refused.
+- `page update`, `page refresh-fields` and `source update` keep the old text as a revision. The other commands back up first.
+- `page publish` leaves switched-off widgets alone unless you name them with `--page`.
+- Nothing here runs a script to test it. Look at the page in Trilium afterwards.
+- Set `[pages]` in the rules file first. `source add FILE... --folder TITLE` works without it, and makes the notes that go in it.
+
 ### Raw commands (`etapi`)
 
 `etapi` has `search`, `note`, `revision`, `branch`, `attribute`, `attachment`, `calendar` and `backup`; `etapi --help` lists them all. Reading always works.
@@ -124,6 +146,10 @@ TRILIUM_RAW_WRITES=1 python -m trilium_ai_toolkit etapi calendar day 2026-01-31
 ```
 
 The lock is in `EtapiClient`, so it holds for Python scripts too. It guards against mistakes: a program that has the token can still get around it.
+
+### Upgrading from 0.4
+
+Nothing breaks: a rules file for 0.4 stays valid and means the same. The new operation `page` isn't blocked by existing `protect` rules. Add it to `blocks` where you want it.
 
 ### Upgrading from 0.3
 
