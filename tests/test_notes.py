@@ -362,6 +362,7 @@ def test_lost_write_says_it_may_have_been_saved(monkeypatch, error, warns):
 
     monkeypatch.setattr("urllib.request.urlopen", fail)
     client = EtapiClient("http://127.0.0.1:1", "secret")
+    client.can_write = True
     with pytest.raises(EtapiError) as e:
         client.delete_note("x")
     assert ("may have been saved" in str(e.value)) == warns and "secret" not in str(e.value)
@@ -371,5 +372,5 @@ def test_lost_write_says_it_may_have_been_saved(monkeypatch, error, warns):
 
 
 def test_fake_client_has_the_real_method_names():
-    names = [n for n in vars(FakeTrilium) if not n.startswith("_") and n not in ("add", "attach", "place")]
+    names = [n for n in vars(FakeTrilium) if not n.startswith("_") and n not in ("add", "attach", "place", "state")]
     assert all(hasattr(EtapiClient, n) for n in names)

@@ -1,8 +1,5 @@
 """Show and check the rules, keep a copy of them in Trilium, and back up."""
-import re
-from datetime import datetime
-
-from ..etapi import EtapiError
+from ..etapi import EtapiError, backup_name
 from . import rules_file
 from .rules import TOML
 from .tree import Stop, digest, open_tree, writable
@@ -93,9 +90,23 @@ def backup_arguments(p):
 
 def backup(client, a, rules):
     """Save the rules to their note, then copy the database on the server."""
-    if not re.fullmatch(r"[a-z0-9-]{1,40}", a.name):
-        raise Stop("Use only lowercase letters, digits and hyphens in the name, 40 at most.")
-    name = f"{a.name}-{datetime.now():%Y-%m-%d-%H%M%S}"
+    client.can_write = True  # it changes no note but the copy, and has to work when the rules don't hold
+    return back_up(client, rules, a.name)
+
+
+def back_up_first(client, rules, reason):
+    """For a command that changes several notes, or something that can't be brought back. Goes right before the change, after every check."""
+    try:
+        return back_up(client, rules, f"before-{reason}")["backup"]
+    except Stop as e:
+        raise Stop(f"Nothing was changed, because it needs a backup first. {e}")
+
+
+def back_up(client, rules, reason):
+    try:
+        name = backup_name(reason)
+    except ValueError as e:
+        raise Stop(str(e))
     copy = save_copy(client, rules)  # first, so that the backup holds the rules of the same moment
     try:
         client.create_backup(name)

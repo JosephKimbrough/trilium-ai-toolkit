@@ -87,7 +87,7 @@ def cmd_check_links(args, cfg):
     return 1 if failures else 0
 
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(prog="trilium_ai_toolkit")
     groups = parser.add_subparsers(dest="group", required=True)
     sub = groups.add_parser("llms", help="maintain dist/llms/llms.txt and llms-full.txt").add_subparsers(
@@ -108,7 +108,11 @@ def main(argv=None):
     p.set_defaults(fn=cmd_check_links)
     etapi_cli.register(groups)
     notes_cli.register(groups)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
     if (sys.stdout.encoding or "").lower() != "utf-8" and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if args.group == "etapi":

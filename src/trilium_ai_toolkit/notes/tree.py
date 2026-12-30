@@ -247,12 +247,13 @@ def body_file(path):
 
 
 def writable(client, rules):
-    """The tree to change, once the rules are known to hold. Every writing command starts here."""
+    """The tree to change, once the rules are known to hold. Every writing command starts here: until then the client only reads."""
     if rules is None:
         raise Stop("No rules are loaded, so notes can be read but not changed.")
     tree, problems = open_tree(client, rules)
     if problems:
         raise Stop(f"The rules don't match this Trilium, so nothing can be changed. {'; '.join(problems)}.")
+    client.can_write = True
     return tree
 
 

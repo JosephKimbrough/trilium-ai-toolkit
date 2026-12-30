@@ -28,7 +28,8 @@ base_template = "tBase"  # every new template inherits it. "" = none
 defined_on = []          # other notes that may define fields of their own
 
 # Protected notes: one table per rule. A refusal quotes its name and reason.
-#   blocks: create (put a note under it), update, title (change it with update), rename, delete
+#   blocks: create (put a note under it), update (also revisions and attachments), title (change it with update), rename,
+#           delete (also move, clone and remove-place)
 #   which notes: notes, subtrees (a note and everything under it), types, labels; any match counts
 #   exceptions: unless_types, unless_labels
 [protect.drawn-pages]

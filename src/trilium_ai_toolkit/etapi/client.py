@@ -3,16 +3,23 @@
 Spec: Trilium/apps/server/src/assets/etapi.openapi.yaml. Configure with TRILIUM_URL (default
 http://localhost:8080) and TRILIUM_ETAPI_TOKEN. The token is sent only in the Authorization header
 and is never included in errors or repr().
+
+This client knows nothing of the user's rules, so it only reads unless TRILIUM_RAW_WRITES is 1. The guarded
+commands in trilium_ai_toolkit.notes don't need the variable: they unlock the client once the rules are checked.
 """
 import http.client
 import json
 import os
+import re
 import socket
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 
 DEFAULT_URL = "http://localhost:8080"
+RAW_WRITES = "TRILIUM_RAW_WRITES"
+GET_THAT_WRITES = ("/calendar/", "/inbox/")  # these make the note they are asked for if it doesn't exist
 
 
 class EtapiError(Exception):
@@ -23,8 +30,28 @@ class EtapiError(Exception):
         self.status, self.code, self.message = status, code, message
 
 
+class WritesOff(EtapiError):
+    """A change was refused before anything was sent."""
+
+    def __init__(self, method: str, path: str):
+        what = "it would create the note if there is none" if method == "GET" else "it changes Trilium"
+        super().__init__(0, "RAW_WRITES_OFF", f"{method} {path} was not sent: {what}, and raw writes, which check no rules, are off. "
+                         f"Use the guarded 'notes' commands. Only if the user agrees to a raw write, set {RAW_WRITES}=1 for that one command.")
+
+
 class ConfigError(Exception):
     pass
+
+
+def raw_writes_on() -> bool:
+    return os.environ.get(RAW_WRITES) == "1"
+
+
+def backup_name(reason: str) -> str:
+    """The reason with a timestamp, so that no backup ever replaces another."""
+    if not re.fullmatch(r"[a-z0-9-]{1,40}", reason):
+        raise ValueError("Use only lowercase letters, digits and hyphens in the name, 40 at most.")
+    return f"{reason}-{datetime.now():%Y-%m-%d-%H%M%S}"
 
 
 def _bool(v):
@@ -37,6 +64,7 @@ class EtapiClient:
         self.base = url if url.endswith("/etapi") else url + "/etapi"
         self._token = token
         self.timeout = timeout
+        self.can_write = raw_writes_on()
 
     def __repr__(self):
         return f"EtapiClient({self.base!r})"
@@ -54,6 +82,8 @@ class EtapiClient:
     def request(self, method: str, path: str, query: dict = None, json_body=None, data: bytes = None,
                 content_type: str = None, raw: bool = False):
         """Calls ETAPI. Returns parsed JSON, raw bytes (raw=True) or None for empty responses."""
+        if not self.can_write and (method != "GET" or path.lower().startswith(GET_THAT_WRITES)):
+            raise WritesOff(method, path)
         url = self.base + path
         query = {k: v for k, v in (query or {}).items() if v is not None}
         if query:
@@ -111,7 +141,7 @@ class EtapiClient:
         return self.request("GET", "/app-info")
 
     def create_backup(self, name: str):
-        """Writes backup-<name>.db in the server's backup directory."""
+        """Writes backup-<name>.db in the server's backup directory, over an earlier one of that name: see backup_name."""
         return self.request("PUT", f"/backup/{self._id(name)}")
 
     # -- notes --------------------------------------------------------------------------------------

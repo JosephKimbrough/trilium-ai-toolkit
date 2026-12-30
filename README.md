@@ -8,7 +8,7 @@ Maintains [llms.txt](https://llmstxt.org/) files for the [Trilium Notes](https:/
 .github/skills/<skill>/SKILL.md   Copilot skills (thin: they call the package CLI)
 src/trilium_ai_toolkit/           Python package (requires Python 3.11+, no runtime dependencies)
   docs/                           manifest, summaries, llms.txt / llms-full.txt builders, link checker
-  etapi/                          ETAPI (REST API) client and CLI
+  etapi/                          ETAPI (REST API) client and CLI: reads, and raw writes if you allow them
   notes/                          guarded note commands: every change is checked against the user's rules
   cli.py                          python -m trilium_ai_toolkit {llms|etapi|notes} ... (also the `trilium-ai-toolkit` script)
 data/llms/                        llms inputs: manifest, summaries.jsonl, config, intro/header, prompts, notes\n                                  (work/ is gitignored scratch space for summary refreshes)
@@ -39,9 +39,55 @@ python -m venv .venv
 .venv\Scripts\python -m trilium_ai_toolkit etapi search "#todo" --brief
 ```
 
-The `etapi` group also has `note`, `revision`, `branch`, `attribute`, `attachment` and `calendar` subcommands; run `etapi --help` for the full list.
+There are two groups of commands for notes:
 
-The `notes` group (`types`, `find`, `read`, `create`, `update`, `rename`, `delete`, `template`, `rules`, `backup`) checks every change against your rules file. Converting Markdown needs the optional packages: `pip install -e .[markdown]`.
+| Group | Reads | Changes notes |
+|---|---|---|
+| `notes` | Yes | Yes, after checking each change against your [rules file](#rules-file) |
+| `etapi` | Yes | Only with `TRILIUM_RAW_WRITES=1`, because it checks no rules |
+
+### Guarded commands (`notes`)
+
+| Command | Does |
+|---|---|
+| `types`, `find`, `read` | List note types; find and read notes |
+| `create`, `update`, `rename`, `delete` | Work on notes |
+| `undelete` | Restore a deleted note and what was deleted with it. Without an ID, list what can be restored |
+| `move`, `clone`, `remove-place` | Put a note under another parent, show it in a second place as well, or take it out of a place (never its last) |
+| `revision list`, `read`, `restore` | See earlier versions, and bring back an earlier text. The current text is kept as a revision |
+| `attachment list`, `download`, `add`, `delete` | Work with the files and images of a note |
+| `template list`, `read`, `create`, `update`, `delete` | Work with templates |
+| `rules show`, `create-copy`; `backup` | See below |
+
+- **Previews:** commands that can lose something show what would happen and print a `plan`. Run them again with `--confirm PLAN` to go ahead. `create`, `update`, `clone`, `attachment add` and the template commands have `--dry-run`.
+- **Stale edits:** changing a note needs the `--version` from the last read, and stops if the note changed since.
+- **Automatic backups:** a command that changes several notes, changes a template in use or deletes an attachment first backs up the database, and changes nothing if that fails. The name starts with `backup-before-`. They add up on the server, so remove old ones now and then.
+- **Moving:** what can't be deleted can't be moved, cloned or taken out of a place either. The new place has to give out the note's type.
+- **Undelete:** works until Trilium erases the note (after 7 days by default), and only if the note it was under still exists.
+- **Restoring a text** that shows files or images of its own isn't possible through the API; do that in Trilium.
+- Converting Markdown needs the optional packages: `pip install -e .[markdown]`.
+
+### Raw commands (`etapi`)
+
+`etapi` has `search`, `note`, `revision`, `branch`, `attribute`, `attachment`, `calendar` and `backup`; `etapi --help` lists them all. Reading always works.
+
+Everything else is refused unless the environment variable `TRILIUM_RAW_WRITES` is `1`. The `calendar` commands are included, because Trilium creates the note if there is none. Set the variable for a single command, not in your profile:
+
+```powershell
+$env:TRILIUM_RAW_WRITES = 1; .venv\Scripts\python -m trilium_ai_toolkit etapi calendar day 2026-01-31; Remove-Item Env:TRILIUM_RAW_WRITES
+```
+
+```bash
+TRILIUM_RAW_WRITES=1 python -m trilium_ai_toolkit etapi calendar day 2026-01-31
+```
+
+The lock is in `EtapiClient`, so it holds for Python scripts too. It guards against mistakes: a program that has the token can still get around it.
+
+### Upgrading from 0.1
+
+- Raw writes, including `etapi backup` and `etapi calendar`, now need `TRILIUM_RAW_WRITES=1`.
+- `etapi backup NAME` adds a timestamp to the name, and takes only lowercase letters, digits and hyphens.
+- Scripts that write with `EtapiClient` need the variable too.
 
 ### Rules file
 
@@ -58,15 +104,20 @@ The `notes` group (`types`, `find`, `read`, `create`, `update`, `rename`, `delet
 - A refusal ends with the rule behind it, such as `(rule protect.tables)`.
 - The copy in Trilium is for safekeeping only. Nothing reads it back.
 - `etapi` commands don't check the rules, and `etapi backup` doesn't save the copy.
+- Automatic backups save the copy too.
 
-Refreshing the llms files: run `manifest`, then `status`; if pages need summaries, `plan` writes batch files, an LLM summarizes them using `data/llms/prompts/summarize.md`, `merge` ingests the results, and `build` regenerates the outputs.
+### Refreshing the llms files
+
+Run `manifest`, then `status`; if pages need summaries, `plan` writes batch files, an LLM summarizes them using `data/llms/prompts/summarize.md`, `merge` ingests the results, and `build` regenerates the outputs.
+
 ## Skills
 
 | Skill | Purpose |
 |---|---|
 | [trilium-llms](.github/skills/trilium-llms/SKILL.md) | Rebuild and refresh the llms files, including LLM re-summarization of changed pages |
-| [trilium-etapi](.github/skills/trilium-etapi/SKILL.md) | Search, read, create, edit, organize, export/import and back up notes on a Trilium server |
+| [trilium-etapi](.github/skills/trilium-etapi/SKILL.md) | Search, read and export notes on a Trilium server, and change them within your rules |
+| [trilium-rules](.claude/skills/trilium-rules/SKILL.md) | Show and check the rules, and back up |
 
 ## Configuration and secrets
 
-ETAPI tools read `TRILIUM_URL` (default `http://localhost:8080`) and `TRILIUM_ETAPI_TOKEN` (create one in Trilium under Options -> ETAPI) from the environment. Set them in your shell profile; never pass the token as an argument or commit it. `TRILIUM_WORKSPACE` and `TRILIUM_DOCS` override the workspace root and the upstream docs location (default `Trilium/docs`). Delete, overwrite and import commands do a dry run unless given `--yes`.
+ETAPI tools read `TRILIUM_URL` (default `http://localhost:8080`) and `TRILIUM_ETAPI_TOKEN` (create one in Trilium under Options -> ETAPI) from the environment. Set them in your shell profile; never pass the token as an argument or commit it. `TRILIUM_WORKSPACE` and `TRILIUM_DOCS` override the workspace root and the upstream docs location (default `Trilium/docs`). `TRILIUM_RAW_WRITES=1` allows raw writes. Even then, raw delete, overwrite and import commands do a dry run unless given `--yes`.

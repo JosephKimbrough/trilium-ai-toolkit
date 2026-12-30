@@ -1,6 +1,6 @@
 ---
 name: trilium-etapi
-description: Read and change notes in a running Trilium Notes server through ETAPI (its REST API). Use when asked to search, read, create, edit, organize, tag, attach files to, export, import, or back up Trilium notes, or to get today's journal/inbox note.
+description: Read and change notes in a running Trilium Notes server through ETAPI (its REST API), within the user's rules. Use when asked to search, read, create, edit, move, clone, organize, tag, restore, attach files to, export, import, or back up Trilium notes.
 ---
 
 # trilium-etapi
@@ -20,31 +20,56 @@ Add `--help` at any level for every option. API spec: `Trilium/apps/server/src/a
 - The user sets both in their own shell or profile. **Never** read, echo, print or log the token, never pass it as an argument, and never write it to a file. If it is missing, the command says so; ask the user to set it.
 - Check the connection first with `etapi app-info`.
 
-## Destructive actions need `--yes`
+## Change notes with the guarded commands
 
-`note delete`, `note set-content`, `note import`, `branch delete`, `attribute delete`, `attachment delete` and `attachment set-content` do a **dry run** unless `--yes` is passed. The dry run prints `{"dryRun": true, "wouldDo": ...}` (naming the note) and exits with code 2. Show the `wouldDo` text to the user and get explicit confirmation **before** re-running with `--yes`. Deleting a note's last branch deletes the note. Deleted notes can be restored with `note undelete`.
+The `etapi` commands check none of the user's rules, so they only read. To change notes, use `notes` instead:
 
-## Commands
+```powershell
+.venv\Scripts\python -m trilium_ai_toolkit notes <command> [args]
+```
+
+| Task | Command |
+|---|---|
+| Find, read | `notes types`, `notes find --type T --title X`, `notes read ID` (prints the `version` that changes need) |
+| Create, edit | `notes create --type T --title X --set FIELD=VALUE --body F.md`, `notes update ID --version V --set FIELD=VALUE` |
+| Rename, delete | `notes rename ID OLD NEW`, `notes delete ID --version V` |
+| Restore a deleted note | `notes undelete` (lists them), `notes undelete ID` |
+| Move | `notes move ID --to PARENT --version V [--from OLD_PARENT]` |
+| Show in a second place, or take out of one | `notes clone ID --to PARENT --version V`, `notes remove-place ID --from PARENT --version V` |
+| Earlier versions | `notes revision list ID`, `notes revision read REV_ID`, `notes revision restore REV_ID --version V` |
+| Files and images | `notes attachment list ID`, `attachment download ATT_ID --out F`, `attachment add ID --file F --version V`, `attachment delete ATT_ID --version V` |
+| Templates | `notes template list`, `read`, `create`, `update`, `delete` |
+| Rules, backup | `notes rules show`, `notes backup --name before-x` |
+
+- `{"stopped": "..."}` with exit code 1 means it was refused or failed. Tell the user the reason; don't work around it.
+- A result with a `plan` is only a preview. Show it to the user, and rerun with `--confirm PLAN` after they agree.
+- After a lost connection, a change may have been saved anyway. Read the note before trying again.
+
+## Raw reads
 
 | Task | Command |
 |---|---|
 | Server info | `etapi app-info` |
 | Search | `etapi search "<query>" [--ancestor ID] [--depth eq1] [--order-by title] [--desc] [--limit N] [--fast] [--archived] [--brief]` |
-| Read note metadata | `etapi note get ID` (title, type, mime, attributes, parent/child IDs) |
-| Read content | `etapi note content ID [--out FILE]` |
-| Create | `etapi note create --parent ID --title T [--type text] [--content HTML \| --content-file F] [--mime M] [--position N]` |
-| Rename / retype | `etapi note update ID [--title T] [--type T] [--mime M]` |
-| Replace content | `etapi note set-content ID (--text HTML \| --file F) --yes` |
-| Delete / restore | `etapi note delete ID --yes` / `etapi note undelete ID` |
-| Revisions | `etapi note snapshot ID`, `etapi note revisions ID`, `etapi revision content REV_ID` |
-| Recent changes | `etapi note history [--ancestor ID]` |
-| Export / import ZIP | `etapi note export ID --out x.zip [--format html\|markdown\|share]`, `etapi note import PARENT --file x.zip --yes` |
-| Labels / relations | `etapi attribute create --note ID --type label --name todo [--value V] [--inheritable]`, `attribute update ATTR_ID --value V`, `attribute delete ATTR_ID --yes` |
-| Clone / move | `etapi branch create --note ID --parent P [--prefix X]`; to move, create the new branch and then `branch delete OLD_BRANCH_ID --yes` |
-| Reorder | `etapi branch update BR_ID --position 15`, then `etapi note reorder PARENT_ID` |
-| Attachments | `etapi attachment create --owner ID --mime application/pdf --title r.pdf --file r.pdf`, `note attachments ID`, `attachment content ATT_ID --out F` |
-| Journal | `etapi calendar day 2026-12-29` (also `inbox`, `week-first-day`, `week 2026-W52`, `month 2026-12`, `year 2026`); created if missing |
-| Backup | `etapi backup NAME` (writes `backup-NAME.db` on the server) |
+| Note metadata | `etapi note get ID` (title, type, mime, attributes, parent/child IDs) |
+| Content | `etapi note content ID [--out FILE]` |
+| Revisions | `etapi note revisions ID`, `etapi revision get REV_ID`, `etapi revision content REV_ID` |
+| Attachments | `etapi note attachments ID`, `etapi attachment get ATT_ID`, `etapi attachment content ATT_ID --out F` |
+| Branches, attributes | `etapi branch get BR_ID`, `etapi attribute get ATTR_ID` |
+| Recent changes | `etapi note history [--ancestor ID]` (the last 500) |
+| Export as ZIP | `etapi note export ID --out x.zip [--format html\|markdown\|share]` |
+| A journal note that exists | `etapi search "#dateNote=2026-12-29"` |
+
+## Raw writes are off
+
+These stop with `RAW_WRITES_OFF` unless `TRILIUM_RAW_WRITES` is `1`:
+
+- `note create`, `update`, `set-content`, `delete`, `undelete`, `import`, `snapshot`, `reorder`
+- `branch`, `attribute` and `attachment`: `create`, `update`, `delete`; `attachment set-content`
+- `calendar` (`inbox`, `day`, `week-first-day`, `week`, `month`, `year`): Trilium creates the note if there is none
+- `backup NAME`: adds a timestamp. Use `notes backup`, which also saves the rules
+
+Use one only when no `notes` command can do the job **and** the user agreed to that exact command. Set the variable for that command alone, never in a profile or for a whole session. `delete`, `set-content` and `import` also need `--yes`; without it they print `{"dryRun": true, "wouldDo": ...}` and exit with code 2. Deleting a note's last branch deletes the note.
 
 ## Tips
 
@@ -61,6 +86,6 @@ from trilium_ai_toolkit.etapi import EtapiClient, EtapiError
 c = EtapiClient.from_env()
 for n in c.search_notes("#todo", limit=20)["results"]:
     print(n["noteId"], n["title"])
-note = c.create_note("root", "Meeting notes", content="<p>Agenda</p>")["note"]
-c.create_attribute(note["noteId"], "label", "meeting")
 ```
+
+The client has the same lock: methods that change something raise `WritesOff`, an `EtapiError`, unless `TRILIUM_RAW_WRITES` is `1`.

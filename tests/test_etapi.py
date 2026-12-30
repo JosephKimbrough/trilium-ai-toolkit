@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from trilium_ai_toolkit import cli
-from trilium_ai_toolkit.etapi import ConfigError, EtapiClient, EtapiError
+from trilium_ai_toolkit.etapi import RAW_WRITES, ConfigError, EtapiClient, EtapiError
 
 TOKEN = "test-token-123"
 
@@ -55,6 +55,11 @@ def fake(monkeypatch):
     f.server.shutdown()
 
 
+@pytest.fixture
+def raw_writes(monkeypatch):
+    monkeypatch.setenv(RAW_WRITES, "1")
+
+
 def test_requests_carry_token_and_etapi_prefix_and_encode_query(fake):
     fake.routes[("GET", "/etapi/notes")] = (200, {"results": []}, None)
     client = EtapiClient(fake.url + "/etapi/", TOKEN)
@@ -66,7 +71,7 @@ def test_requests_carry_token_and_etapi_prefix_and_encode_query(fake):
     assert TOKEN not in repr(client)
 
 
-def test_text_and_binary_content_use_matching_content_types(fake):
+def test_text_and_binary_content_use_matching_content_types(fake, raw_writes):
     fake.routes[("PUT", "/etapi/notes/abc/content")] = (204, b"", None)
     client = EtapiClient.from_env()
     client.put_note_content("abc", "<p>héllo</p>")
@@ -90,7 +95,7 @@ def test_missing_token_is_a_config_error(monkeypatch):
         EtapiClient.from_env()
 
 
-def test_delete_without_yes_is_a_dry_run(fake, capsys):
+def test_delete_without_yes_is_a_dry_run(fake, raw_writes, capsys):
     fake.routes[("GET", "/etapi/notes/abc")] = (200, {"noteId": "abc", "title": "Plans", "childNoteIds": ["x"]}, None)
     fake.routes[("DELETE", "/etapi/notes/abc")] = (204, b"", None)
     assert cli.main(["etapi", "note", "delete", "abc"]) == 2
@@ -107,7 +112,7 @@ def test_cli_reports_errors_as_json_on_stderr_without_token(fake, capsys):
     assert TOKEN not in err
 
 
-def test_attachment_create_uploads_file_bytes(fake, tmp_path):
+def test_attachment_create_uploads_file_bytes(fake, raw_writes, tmp_path):
     fake.routes[("POST", "/etapi/attachments")] = (201, {"attachmentId": "att1"}, None)
     fake.routes[("PUT", "/etapi/attachments/att1/content")] = (204, b"", None)
     fake.routes[("GET", "/etapi/attachments/att1")] = (200, {"attachmentId": "att1", "contentLength": 3}, None)

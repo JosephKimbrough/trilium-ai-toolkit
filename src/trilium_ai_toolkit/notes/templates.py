@@ -3,6 +3,7 @@ import re
 
 from ..etapi import EtapiError
 from .tree import CHILD_TEMPLATE, MARKDOWN, Stop, Tree, body_file, digest, is_markdown, reads, save, slug, version, writable
+from .upkeep import back_up_first
 from .writing import pair
 
 RESERVED = ("template",)  # managed here, not with --label
@@ -120,6 +121,7 @@ def create(client, a, rules):
     content = text if markdown or not text else tree.html(text)
     if a.dry_run:
         return {"wouldCreate": title, "in": tree.path(parent), "inherits": tree.notes[base]["title"] if base else None, "content": content}
+    saved = {"backup": back_up_first(client, rules, "template")} if len(a.home) > 1 else {}
     note_id = client.create_note(parent, title, content=content, **({"type": "code", "mime": MARKDOWN} if markdown else {}))["note"]["noteId"]
     try:
         client.create_attribute(note_id, "label", "template", "")
@@ -135,7 +137,7 @@ def create(client, a, rules):
         except EtapiError:
             raise Stop(f"Failed: {e} The half-made template {note_id} is still there.")
         raise Stop(f"Failed: {e} The new template was removed.")
-    return {"created": describe(Tree(client, rules.top), note_id)}
+    return {"created": describe(Tree(client, rules.top), note_id), **saved}
 
 
 def update_arguments(p):
@@ -158,6 +160,8 @@ def update(client, a, rules):
     tree = writable(client, rules)
     i = get(tree, rules, a.template)
     n, own, steps = tree.notes[i], tree.own(tree.notes[i]), []
+    what = describe(tree, i)
+    in_use = any(what.get(k) for k in ("usedBy", "givenTo", "givenDeeper", "inheritedBy"))
     if version(n) != a.version:
         raise Stop("The template changed since you read it. Read it again.")
     if a.title is not None and a.title.strip() != n["title"]:
@@ -212,7 +216,9 @@ def update(client, a, rules):
     used = len(pointing(tree, i, "template"))
     if a.dry_run:
         return {"wouldChange": [s for s, _ in steps], "usedBy": used}
-    return {"changed": save(steps), "usedBy": used, "template": describe(Tree(client, rules.top), i)}
+    folders = len({*a.home, *a.remove_home})
+    saved = {"backup": back_up_first(client, rules, "template")} if in_use or folders > 1 or (folders and len(steps) > folders) else {}
+    return {"changed": save(steps), **saved, "usedBy": used, "template": describe(Tree(client, rules.top), i)}
 
 
 def delete_arguments(p):

@@ -40,6 +40,15 @@ python -m trilium_ai_toolkit notes backup --name before-retagging
 - `rulesCopy` says whether the copy was saved. A problem with the copy doesn't stop the backup.
 - Restoring is the user's job. Never do it for them.
 
+These commands back up by themselves, right before the change: a rename, delete, undelete, move, clone or `remove-place` that affects several notes; a change to a template in use; and deleting an attachment. The name is in `backup`. If the backup fails, nothing is changed. Make one yourself before a series of separate commands.
+
+## What the rules cover
+
+- Every `notes` command that changes something. `protect` names the operations: `create`, `update`, `title`, `rename` and `delete`.
+- `delete` also decides on `move`, `clone` and `remove-place`. `create` also decides on the place a note is moved, cloned or restored to.
+- `update` also decides on restoring a revision, and on adding and deleting attachments.
+- The raw `etapi` commands check no rules, so they only read. `TRILIUM_RAW_WRITES=1` switches their writes on. Never set it to get past a refusal: tell the user what was refused, and use it only if they agree to that exact command.
+
 ## Make the note for the copy
 
 ```bash

@@ -1,9 +1,12 @@
-"""Command line: python -m trilium_ai_toolkit etapi <resource> <action>. Prints JSON to stdout."""
+"""Command line: python -m trilium_ai_toolkit etapi <resource> <action>. Prints JSON to stdout.
+
+Reads always work. Anything that changes Trilium is refused by the client unless TRILIUM_RAW_WRITES is 1.
+"""
 import json
 import sys
 from pathlib import Path
 
-from .client import EtapiClient
+from .client import RAW_WRITES, EtapiClient, backup_name
 
 DRY_RUN_EXIT = 2
 
@@ -27,7 +30,7 @@ def _guard(args, action: str) -> bool:
     """Returns True if the destructive action may run; otherwise prints a dry-run notice."""
     if args.yes:
         return True
-    print(json.dumps({"dryRun": True, "wouldDo": action, "hint": "re-run with --yes to execute"},
+    print(json.dumps({"dryRun": True, "wouldDo": action, "hint": f"re-run with --yes to execute; needs {RAW_WRITES}=1 and checks no rules"},
                      ensure_ascii=False, indent=2))
     return False
 
@@ -56,7 +59,13 @@ def _write_or_print(data: bytes, out):
 def app_info(c, a): _print(c.app_info())
 
 
-def backup(c, a): _print(c.create_backup(a.name))
+def backup(c, a):
+    try:
+        name = backup_name(a.name)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    c.create_backup(name)
+    _print({"backup": f"backup-{name}.db"})
 
 
 def search(c, a):
@@ -239,8 +248,8 @@ def _content_opts(p):
 
 
 def register(groups):
-    root = groups.add_parser("etapi", help="talk to a Trilium server through ETAPI "
-                                           "(env: TRILIUM_URL, TRILIUM_ETAPI_TOKEN)")
+    root = groups.add_parser("etapi", help="talk to a Trilium server through ETAPI, without the user's rules "
+                                           f"(env: TRILIUM_URL, TRILIUM_ETAPI_TOKEN; {RAW_WRITES}=1 allows changes)")
     res = root.add_subparsers(dest="resource", required=True)
 
     def cmd(sub, name, fn, help, *positional):
@@ -251,7 +260,7 @@ def register(groups):
         return p
 
     cmd(res, "app-info", app_info, "server version, database/sync versions, data directory")
-    cmd(res, "backup", backup, "create backup-<name>.db on the server", "name")
+    cmd(res, "backup", backup, "create backup-<name>-<timestamp>.db on the server; 'notes backup' also saves the rules", "name")
 
     p = cmd(res, "search", search, "search notes with Trilium search syntax", "query")
     p.add_argument("--fast", action="store_true", help="fast search (does not look into content)")

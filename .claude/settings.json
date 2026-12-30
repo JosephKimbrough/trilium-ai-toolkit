@@ -2,7 +2,8 @@
   "permissions": {
     "ask": [
       "Edit(/trilium-rules.toml)",
-      "Bash(*trilium-rules.toml*)"
+      "Bash(*trilium-rules.toml*)",
+      "Bash(*TRILIUM_RAW_WRITES*)"
     ]
   }
 }

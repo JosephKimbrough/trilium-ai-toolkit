@@ -5,6 +5,7 @@ import re
 
 from ..etapi import EtapiError
 from .tree import Stop, Tree, body_file, digest, is_markdown, save, slug, summary, version, writable
+from .upkeep import back_up_first
 
 
 def pair(text):
@@ -122,7 +123,7 @@ def update_arguments(p):
 
 def embeds(text):
     """Embedded notes, images and attachments in a note's text."""
-    found = re.findall(r'data-note-id="([^"]+)"|<img\b[^>]*?\bsrc="([^"]+)"|!\[[^\]]*\]\(([^)\s]+)|\battachmentId=(\w+)', text)
+    found = re.findall(r'data-note-id="([^"]+)"|<img\b[^>]*?\bsrc="([^"]+)"|!\[[^\]]*\]\(([^)\s]+)|\battachmentId=(\w+)|data-attachment-id="([^"]+)"', text)
     return {next(filter(None, groups)) for groups in found if any(groups)}
 
 
@@ -282,6 +283,8 @@ def rename(client, a, rules):
         raise Stop("The changes are not the ones previewed. Run without --confirm and show the user the new list.")
     steps = [(f"title: {going[i]['title']} -> {t}", lambda i=i, t=t: client.patch_note(i, title=t)) for i, t in titles.items()]
     steps += [(f"label: {slug(old)} -> {slug(new)}", lambda x=x: client.patch_attribute(x, value=slug(new))) for x in labels]
+    if len({c["id"] for c in changes}) > 1:
+        report["backup"] = back_up_first(client, rules, "rename")
     return {"changed": save(steps), **report}
 
 
@@ -320,5 +323,7 @@ def delete(client, a, rules):
         raise Stop(f"{len(under)} note(s) under it would go too: {'; '.join(under[:5])}. Needs --with-children.")
     if links and not a.break_links:
         raise Stop(f"{len(links)} link(s) point to it: {'; '.join(links[:5])}. Needs --break-links.")
+    if under or links:  # the links are attributes of other notes, and go with it
+        report["backup"] = back_up_first(client, rules, "delete")
     client.delete_note(a.id)
     return {"deleted": report["note"], **report}

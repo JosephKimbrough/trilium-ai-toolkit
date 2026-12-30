@@ -4,7 +4,7 @@ import itertools
 import re
 from pathlib import Path
 
-from trilium_ai_toolkit.etapi import EtapiError
+from trilium_ai_toolkit.etapi import EtapiError, WritesOff
 from trilium_ai_toolkit.notes import rules_file
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "trilium-rules.example.toml"  # written for the library below
@@ -15,6 +15,7 @@ STAMP = {"dateCreated": "2026-01-01 00:00:00", "dateModified": "2026-01-01 00:00
 class FakeTrilium:
     def __init__(self, title="Library"):
         self.count, self.n, self.text, self.fail_on, self.writes, self.backups = itertools.count(), {}, {}, None, 0, []
+        self.can_write, self.files, self.revisions, self.prefixes, self.gone, self.history = True, {}, {}, {}, {}, []
         self.n["root"] = {"noteId": "root", "title": title, "type": "render", "mime": "", "parentNoteIds": [], "childNoteIds": [], "attributes": [], **STAMP}
         self.text["root"] = ""
 
@@ -34,8 +35,15 @@ class FakeTrilium:
         self.n[note_id]["parentNoteIds"].append(parent)
         self.n[parent]["childNoteIds"].append(note_id)
 
+    def state(self):
+        """Everything a user would notice, per note."""
+        return {i: (n["title"], n["type"], self.text[i], sorted(n["parentNoteIds"]), sorted((a["type"], a["name"], a["value"]) for a in n["attributes"]),
+                    sorted((x["title"], x["content"]) for x in self.files.values() if x["ownerId"] == i)) for i, n in self.n.items()}
+
     # -- the client
     def _write(self, name=None):
+        if not self.can_write:
+            raise WritesOff("POST", "/")
         if name is not None and name == self.fail_on:
             raise EtapiError(500, "BROKEN", "server error")
         self.writes += 1
@@ -49,11 +57,12 @@ class FakeTrilium:
             linked += [a["value"] for a in t if a["type"] == "relation" and a["name"] == "inherit"]
         while todo:
             p = todo.pop()
-            if p not in seen:
+            if p in self.n and p not in seen:
                 seen.add(p)
                 out += [a for a in self.n[p]["attributes"] if a["isInheritable"]]
                 todo += self.n[p]["parentNoteIds"]
-        return {**self.n[i], "attributes": out, "blobId": self.text[i]}
+        return {**self.n[i], "parentNoteIds": list(self.n[i]["parentNoteIds"]), "attributes": out, "blobId": self.text[i],
+                "parentBranchIds": [f"{p}_{i}" for p in self.n[i]["parentNoteIds"]]}
 
     def search_notes(self, q):
         if q.startswith("note.ancestors"):
@@ -85,21 +94,114 @@ class FakeTrilium:
 
     def delete_note(self, i):
         self._write("delete")
-        for c in list(self.n[i]["childNoteIds"]):
-            self.delete_note(c)
+        self._remove(i, f"d{next(self.count)}")
+
+    def _remove(self, i, delete_id):
+        """Like Trilium: takes along the notes under it that have no other place, and every relation to what is gone."""
+        self.history.append({"noteId": i, "title": self.n[i]["title"], "current_title": self.n[i]["title"], "current_isDeleted": True, "current_deleteId": delete_id,
+                             "current_isProtected": False, "date": STAMP["dateModified"]})
+        self.gone[i] = self.n[i], self.text[i], delete_id, list(self.n[i]["parentNoteIds"])
         for p in self.n[i]["parentNoteIds"]:
             self.n[p]["childNoteIds"].remove(i)
+        for c in list(self.n[i]["childNoteIds"]):
+            self.n[c]["parentNoteIds"].remove(i)
+            if not self.n[c]["parentNoteIds"]:
+                self._remove(c, delete_id)
+                self.gone[c][3].append(i)
         del self.n[i], self.text[i]
+        for n in self.n.values():
+            n["attributes"] = [a for a in n["attributes"] if not (a["type"] == "relation" and a["value"] == i)]
+
+    def get_note_history(self, ancestor="root"):
+        def under(i):
+            return i == ancestor or any(under(p) for p in (self.n[i]["parentNoteIds"] if i in self.n else self.gone[i][3]))
+
+        # only a note under one that still exists can come back
+        return [{**x, "canBeUndeleted": any(p in self.n for p in self.gone[x["noteId"]][3])} for x in reversed(self.history) if x["noteId"] in self.gone and under(x["noteId"])]
+
+    def undelete_note(self, i):
+        self._write("undelete")
+        note, text, delete_id, old = self.gone.pop(i)
+        self.n[i], self.text[i] = {**note, "parentNoteIds": [p for p in old if p in self.n], "childNoteIds": []}, text
+        for p in self.n[i]["parentNoteIds"]:
+            self.n[p]["childNoteIds"].append(i)
+        for c in [c for c, g in self.gone.items() if i in g[3] and g[2] == delete_id]:
+            self.undelete_note(c)
+
+    # places
+    def get_branch(self, b):
+        parent, _, note = b.partition("_")
+        return {"branchId": b, "noteId": note, "parentNoteId": parent, "prefix": self.prefixes.get(b)}
+
+    def create_branch(self, i, parent, prefix=None):
+        self._write("place")
+        self.place(i, parent)
+        if prefix:
+            self.prefixes[f"{parent}_{i}"] = prefix
+
+    def delete_branch(self, b):
+        self._write("unplace")
+        parent, _, i = b.partition("_")
+        if self.n[i]["parentNoteIds"] == [parent]:  # its last place: Trilium deletes the note
+            return self._remove(i, f"d{next(self.count)}")
+        self.n[i]["parentNoteIds"].remove(parent)
+        self.n[parent]["childNoteIds"].remove(i)
+
+    # revisions
+    def create_revision(self, i):
+        self._write("revision")
+        r, n = f"r{next(self.count)}", self.n[i]
+        self.revisions[r] = {"revisionId": r, "noteId": i, "type": n["type"], "mime": n["mime"], "title": n["title"], "blobId": self.text[i], "isProtected": False, "source": "etapi",
+                             "contentLength": len(self.text[i]), "dateLastEdited": STAMP["dateModified"], "dateCreated": STAMP["dateCreated"], "utcDateCreated": f"{next(self.count):06}"}
+
+    def get_note_revisions(self, i):
+        return [r for r in self.revisions.values() if r["noteId"] == i]
+
+    def get_revision(self, r):
+        if r not in self.revisions:
+            raise EtapiError(404, "REVISION_NOT_FOUND", "no such revision")
+        return self.revisions[r]
+
+    def get_revision_content(self, r):
+        return self.revisions[r]["blobId"].encode()
+
+    # attachments
+    def create_attachment(self, i, role, mime, title, content=""):
+        self._write("attachment")
+        x = f"f{next(self.count)}"
+        self.files[x] = {"attachmentId": x, "ownerId": i, "role": role, "mime": mime, "title": title, "content": content.encode(), "blobId": content, "contentLength": len(content)}
+        return self.files[x]
+
+    def put_attachment_content(self, x, content, binary=False):
+        self._write("upload")
+        self.files[x].update(content=content, blobId=content.hex(), contentLength=len(content))
+
+    def get_attachment(self, x):
+        if x not in self.files:
+            raise EtapiError(404, "ATTACHMENT_NOT_FOUND", "no such attachment")
+        return self.files[x]
+
+    def get_note_attachments(self, i):
+        return [x for x in self.files.values() if x["ownerId"] == i]
+
+    def get_attachment_content(self, x):
+        return self.files[x]["content"]
+
+    def delete_attachment(self, x):
+        self._write("drop")
+        del self.files[x]
 
     def create_attribute(self, i, kind, name, value="", isInheritable=False):
         self._write(name)
         self.attach(i, kind, name, value, isInheritable)
 
-    def patch_attribute(self, attribute_id, value):
+    def patch_attribute(self, attribute_id, value=""):
         self._write("patch")
         next(a for n in self.n.values() for a in n["attributes"] if a["attributeId"] == attribute_id)["value"] = value
 
     def create_backup(self, name):
+        if not self.can_write:
+            raise WritesOff("PUT", "/backup")
         if self.fail_on == "backup":
             raise EtapiError(500, "BROKEN", "server error")
         self.backups.append((name, dict(self.text)))

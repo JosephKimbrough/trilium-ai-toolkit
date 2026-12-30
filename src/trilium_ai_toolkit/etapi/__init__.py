@@ -1,4 +1,4 @@
 """Client for Trilium's ETAPI (REST API)."""
-from .client import ConfigError, EtapiClient, EtapiError
+from .client import RAW_WRITES, ConfigError, EtapiClient, EtapiError, WritesOff, backup_name
 
-__all__ = ["ConfigError", "EtapiClient", "EtapiError"]
+__all__ = ["RAW_WRITES", "ConfigError", "EtapiClient", "EtapiError", "WritesOff", "backup_name"]
