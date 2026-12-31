@@ -36,7 +36,8 @@ Run from the toolkit root. `python` is `.venv/bin/python` on Linux and macOS, `.
 
 ## Know this
 
-- A new JSX page or widget needs `--file`, `--title` and `--set NAME=ID`; a JSX page also `--on ID`, a widget `--uses`. A JSX page stands alone: it gets no shared code.
+- A new JSX page or widget needs `--file`, `--title` and `--set NAME=ID`; a JSX page also `--on ID`. A widget is JSX when its file ends in `.jsx`. JSX pages and widgets stand alone: they get no shared code and take no `--uses`.
+- A dashboard or a part of one is always JSX: see `docs/tasks/frontend-scripts.md`.
 - If a JSX page shows nothing, JSX may have to be switched on in Trilium under Options → Code Notes.
 - A widget draws on top of notes and never changes them. It doesn't appear in exports or shared pages.
 - A page that makes notes doesn't check the user's rules. If a rule changes, look for pages that make the same notes.

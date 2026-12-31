@@ -400,6 +400,24 @@ def test_a_failed_switch_keeps_the_old_page(lib, go, confirm, code, fail):
         assert len(shows(lib, "poems")) == 1 and ids(lib)["was:Verses"] == "h-rhymes"
 
 
+def test_a_jsx_widget(lib, go, confirm, refused, code):
+    body = 'import { defineWidget } from "trilium:preact";\nexport default defineWidget({ parent: "center-pane", render: () => <p/> });\n'
+    new = ["page", "widget", "Tag", "--file", code(body, "tag.jsx"), "--title", "Tag Widget", "--set", "template=tPoem"]
+    refused("Leave out --uses", *new, "--uses", "el")
+    note = confirm(*new)["note"]
+    assert lib.n[note]["mime"] == "text/jsx" and lib.text[note] == 'const CFG = {"template": "tPoem"};\n' + body
+    assert [a["name"] for a in lib.n[note]["attributes"]] == ["widget"] and ids(lib)["widget:Tag"] == note
+    assert {p["page"]: p["kind"] for p in go("page", "list")["pages"]}["Tag"] == "jsx-widget"
+    change = ["source", "update", "lib.js", *v(lib, "ink-lib"), "--replace", "const", "let"]
+    assert "Tag" not in confirm(*change)["pagesThatUseIt"] and "Tag" not in [p["page"] for p in go("page", "publish")["wouldUpdate"]]
+    confirm("page", "widget", "Tag", "--off")
+    assert not lib.n[note]["attributes"] and "alreadyOff" in go("page", "widget", "Tag", "--off")
+    confirm("page", "widget", "Tag")
+    confirm("page", "update", "Tag", *v(lib, note), "--file", code("export default 1;\n"))
+    assert lib.text[note] == 'const CFG = {"template": "tPoem"};\nexport default 1;\n'
+    refused("another kind", "page", "render", "Tag")
+
+
 def test_widgets(lib, go, confirm, refused, code):
     labels = lambda i: [a["name"] for a in lib.n[i]["attributes"]]
     confirm("page", "widget", "Card")

@@ -494,6 +494,11 @@ folder = "{ink['folder.js']}"
         on = labels(card)
         confirm("page", "widget", "Card", "--off")  # soon after: Trilium loads a widget that is on when it starts
         check("page widget: on and off", on == ["widget"] and labels(card) == [])
+        source = self.file("panel.jsx", 'import { defineWidget } from "trilium:preact";\nexport default defineWidget({ parent: "right-pane", render: () => null });\n')
+        panel = confirm("page", "widget", "Panel", "--file", source, "--title", "Panel", "--set", f"template={self.book}").get("note")
+        mime = f.get_note(panel)["mime"]
+        confirm("page", "widget", "Panel", "--off")
+        check("page widget: a JSX widget", mime == "text/jsx" and labels(panel) == [])
 
         out = confirm("source", "update", "lib.js", *self.v(ink["lib.js"]), "--replace", "é", "è")
         check("source update: changes no page", len(go("page", "check")["differ"]) >= 3 and "è" not in f.get_note_content(script).decode(), out)

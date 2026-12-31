@@ -129,13 +129,13 @@ The type's `web` setting says which kind of [schema.org](https://schema.org) dat
 
 #### Scripted pages
 
-A scripted page is a render note that shows a script. The script starts with a settings line (`const CFG = {...};`), then has the shared library, then the page's own code. A JSX page has only its settings line and its own code.
+A scripted page is a render note that shows a script. The script starts with a settings line (`const CFG = {...};`), then has the shared library, then the page's own code. A JSX page or widget has only its settings line and its own code.
 
 - **A page's own code** exists only in Trilium. Save it with `page read PAGE --out FILE`, edit the file, and put it back with `page update PAGE --version V --file FILE`.
 - **Shared code** (library, style sheet, and the code of list and folder pages) is in plain text notes, which Trilium never runs. `source update` changes one and lists the pages that use it. `page publish` then updates those pages.
 - **`page create ID`** gives a category its first page. `--off` shows the table or folder again.
 - **`page refresh-fields PAGE`** has a list page show the fields its category has now. Use it after `field set`; `page check` lists the pages that need it in `fieldsBehind`.
-- **`page render`** shows a JSX page on a note, or switches back. **`page widget`** switches a widget on or off. Both can also make a new one.
+- **`page render`** shows a JSX page on a note, or switches back. **`page widget`** switches a widget on or off. Both can also make a new one. A new widget from a `.jsx` file is a JSX widget: it gets no shared code and takes no `--uses`.
 - **`page register`** adds a page that you made in Trilium to the manifest.
 
 What to know:

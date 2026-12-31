@@ -1,9 +1,10 @@
 """Scripted pages: read and change their code, bring the shared code in them up to date, and make new ones.
 
-A page is a render note that shows a published note. There are three kinds:
+A page is a render note that shows a published note, or a widget. There are these kinds:
   script   an HTML note with the style sheet, and under it a script: settings line, library, the page's own code
   jsx      one JSX note: settings line, own code
   widget   a script that draws on other notes: settings line, style sheet, library, own code
+  jsx-widget  a widget written in JSX: one JSX note with settings line and own code, like a jsx page
 The manifest, a JSON note, says which notes belong to which page. The settings line (const CFG = {...};) exists only
 in the published note, so it stays as it is. Only refresh_fields changes it, and only the list of fields in it.
 
@@ -27,6 +28,8 @@ WIDGET_HEAD, WIDGET_TAIL = "function library(api) {\n", re.compile(r"^return \{ 
 RUNS = ("run", "widget", "appCss")  # labels that make Trilium run or apply a note
 NAME = re.compile(r"[A-Za-z][\w:-]*")
 CONFIRM = "Ask the user, then rerun with --confirm PLAN."
+ALONE = ("jsx", "jsx-widget")  # kinds that get no shared code
+WIDGETS = ("widget", "jsx-widget")
 
 
 def exact(client, note_id):
@@ -112,6 +115,8 @@ class Desk:
         elif name in self.pages:
             self.missing.append(f"{name}: two pages have this name")
         else:
+            if kind == "widget" and self.tree.notes[script]["mime"] == JSX:  # the manifest lists both kinds of widget alike
+                kind = "jsx-widget"
             title = self.tree.notes[html or script]["title"]
             self.pages[name] = Page(name, kind, title.removesuffix(" Page") if html else title, script, html)
 
@@ -166,7 +171,7 @@ class Desk:
         text = self.text(page.script)
         line, _ = settings_of(text, page.name)
         rest = text[len(line) + 1:]
-        if page.kind == "jsx":
+        if page.kind in ALONE:
             return line, rest, ""
         if page.kind == "widget":
             css, _, rest = rest.partition("\n")
@@ -183,7 +188,7 @@ class Desk:
 
     def join(self, page, line, code, uses=None):
         """The text that the page's script should have."""
-        if page.kind == "jsx":
+        if page.kind in ALONE:
             return f"{line}\n{code}"
         library = self.source("library")
         if page.kind == "script":
@@ -209,7 +214,7 @@ class Desk:
         return [(part, i, self.text(i), new) for part, i, new in parts if self.text(i) != new]
 
     def off(self, page):
-        return page.kind == "widget" and "widget" not in labels_of(self.tree, self.tree.notes[page.script])
+        return page.kind in WIDGETS and "widget" not in labels_of(self.tree, self.tree.notes[page.script])
 
     def look(self, chosen):
         """(what differs, problems) for these pages."""
@@ -228,7 +233,7 @@ class Desk:
         """The pages that contain this shared code."""
         if setting in ("list", "folder"):
             return [p for p in self.pages.values() if self.shared_code(p) == setting]
-        return [p for p in self.pages.values() if p.kind != "jsx"]
+        return [p for p in self.pages.values() if p.kind not in ALONE]
 
     # -- writing -----------------------------------------------------------------------------------------
 
@@ -707,7 +712,7 @@ def new_line(tree, a, what):
 def existing(desk, a, kind):
     """The JSX page or widget with this name, or None if it is new."""
     p = desk.pages.get(a.name)
-    if p and p.kind != kind:
+    if p and p.kind not in (WIDGETS if kind == "widget" else (kind,)):
         raise Stop(f"{a.name!r} is a page of another kind ({p.kind}).")
     if not p and f"{kind}:{a.name}" in desk.ids:
         raise Stop(next(m for m in desk.missing if m.startswith(f"{a.name}: ")))
@@ -782,13 +787,13 @@ def render(client, a, rules):
 def widget_arguments(p):
     p.add_argument("name", help="what the manifest calls it")
     p.add_argument("--off", action="store_true", help="stop Trilium loading it; its note is kept")
-    p.add_argument("--uses", metavar="A,B", help="for a new widget: what its code takes from the library")
+    p.add_argument("--uses", metavar="A,B", help="for a new widget: what its code takes from the library; not for a .jsx file")
     new_options(p, "widget")
     confirm_option(p)
 
 
 def widget(client, a, rules):
-    """Switch a widget on or off: a script that draws on other notes. Makes it if it is new. Shows the effect unless --confirm is given."""
+    """Switch a widget on or off: a script that draws on other notes. Makes it if it is new, in JSX from a .jsx file. Shows the effect unless --confirm is given."""
     tree = writable(client, rules)
     desk = Desk(client, tree, rules)
     p, script = existing(desk, a, "widget"), None
@@ -799,12 +804,16 @@ def widget(client, a, rules):
     else:
         new_name(desk, a.name, "widget")
         line, behind = new_line(tree, a, "widget"), False
+        jsx = a.file.lower().endswith(".jsx")
         uses = [u.strip() for u in (a.uses or "").split(",") if u.strip()]
-        if not uses or not all(re.fullmatch(r"[A-Za-z_$][\w$]*", u) for u in uses):
+        if jsx and a.uses is not None:
+            raise Stop("A JSX widget gets no shared library. Leave out --uses.")
+        if not jsx and (not uses or not all(re.fullmatch(r"[A-Za-z_$][\w$]*", u) for u in uses)):
             raise Stop("A new widget needs --uses: the names it takes from the library, such as el,link.")
         title = a.title.strip()
         desk.check_title(title)
-        script = desk.join(Page(a.name, "widget", "", ""), line, own_code(a.file), f"return {{ {', '.join(uses)} }};\n}}\n")
+        kind, tail = ("jsx-widget", None) if jsx else ("widget", f"return {{ {', '.join(uses)} }};\n}}\n")
+        script = desk.join(Page(a.name, kind, "", ""), line, own_code(a.file), tail)
     plan = digest([a.name, a.off, p and version(tree.notes[p.script]), script, title])
     report = {"itsSharedCodeIsBehind": f"Update it with page publish --page {a.name}."} if behind else {}
     if not a.confirm:
@@ -819,7 +828,7 @@ def widget(client, a, rules):
         else:
             client.create_attribute(p.script, "label", "widget")
         return {"turnedOff" if a.off else "turnedOn": title, **report}
-    made = desk.new_note(desk.set.published, title, SCRIPT, script)
+    made = desk.new_note(desk.set.published, title, JSX if jsx else SCRIPT, script)
     try:  # the label comes last, so Trilium never loads a widget that isn't in the manifest
         desk.save_manifest(**{f"widget:{a.name}": made})
         client.create_attribute(made, "label", "widget")
