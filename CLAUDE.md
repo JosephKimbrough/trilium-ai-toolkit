@@ -33,6 +33,7 @@ Without a virtual environment, use Python 3.11 or later with `PYTHONPATH=src`. A
 | `trilium-pages` | Scripted pages, widgets and the code they share |
 | `trilium-rules` | The rules, and backups |
 | `trilium-llms` | The `llms.txt` files |
+| `google-calendar-scheduler` | Google Calendar events, each recorded in a note |
 
 They are only in `.claude/skills`, which GitHub Copilot reads too. Don't make a second copy.
 

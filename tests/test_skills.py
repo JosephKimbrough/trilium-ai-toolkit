@@ -42,7 +42,7 @@ def written(text):
 
 
 def test_there_is_one_copy_of_each_skill():
-    assert [p.parent.name for p in SKILLS] == ["trilium-llms", "trilium-notes", "trilium-pages", "trilium-rules"]
+    assert [p.parent.name for p in SKILLS] == ["google-calendar-scheduler", "trilium-llms", "trilium-notes", "trilium-pages", "trilium-rules"]
     assert not list((ROOT / ".github").glob("skills/*")), "skills belong in .claude/skills only, which Copilot reads too"
 
 

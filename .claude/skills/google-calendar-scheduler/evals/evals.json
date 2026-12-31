@@ -1,0 +1,117 @@
+{
+  "skill_name": "google-calendar-scheduler",
+  "evals": [
+    {
+      "id": 0,
+      "prompt": "Today is Saturday, 2026-03-28. Schedule a dentist appointment next Friday at 10am for an hour and a half. Don't create it yet: show me the summary and the exact create_event arguments.",
+      "expected_output": "Summary and create_event arguments for 2026-04-03, 10:00 to 11:30",
+      "files": [],
+      "assertions": [
+        {
+          "text": "Uses correct date 2026-04-03 for next Friday",
+          "type": "content_check"
+        },
+        {
+          "text": "Start time is 10:00 and end time is 11:30 (90 min duration)",
+          "type": "content_check"
+        },
+        {
+          "text": "Uses flat create_event parameters (summary, startTime, endTime), with no nested event object",
+          "type": "content_check"
+        },
+        {
+          "text": "Shows a confirmation summary and does not call create_event",
+          "type": "content_check"
+        },
+        {
+          "text": "Sets notificationLevel to NONE",
+          "type": "content_check"
+        },
+        {
+          "text": "Asks minimal clarifying questions (2 or fewer follow-up questions)",
+          "type": "content_check"
+        },
+        {
+          "text": "Times have no UTC offset or Z, and timeZone is unset",
+          "type": "content_check"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "prompt": "Today is Saturday, 2026-03-28. Set up a weekly team standup every Monday at 9am starting next week \u2014 invite jake@company.com and maria@company.com, put it in Conference Room A. Don't create it yet: show me the summary and the exact create_event arguments.",
+      "expected_output": "Summary and create_event arguments for a weekly event from 2026-03-30, with attendee objects and location",
+      "files": [],
+      "assertions": [
+        {
+          "text": "First occurrence date is 2026-03-30 (Monday)",
+          "type": "content_check"
+        },
+        {
+          "text": "recurrenceData includes an RRULE with FREQ=WEEKLY and BYDAY=MO",
+          "type": "content_check"
+        },
+        {
+          "text": "Attendees are objects with email field (not flat strings)",
+          "type": "content_check"
+        },
+        {
+          "text": "Location is set to Conference Room A",
+          "type": "content_check"
+        },
+        {
+          "text": "Uses flat create_event parameters (summary, startTime, endTime), with no nested event object",
+          "type": "content_check"
+        },
+        {
+          "text": "Sets notificationLevel to NONE",
+          "type": "content_check"
+        },
+        {
+          "text": "Shows a confirmation summary and does not call create_event",
+          "type": "content_check"
+        },
+        {
+          "text": "Times have no UTC offset or Z, and timeZone is unset",
+          "type": "content_check"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Today is Saturday, 2026-03-28. I need to block off March 31 and April 1 for a company offsite. Don't create it yet: show me the summary and the exact create_event arguments.",
+      "expected_output": "Summary and create_event arguments for an all-day event from 2026-03-31, ending 2026-04-02",
+      "files": [],
+      "assertions": [
+        {
+          "text": "Sets allDay to true",
+          "type": "content_check"
+        },
+        {
+          "text": "startTime is 2026-03-31T00:00:00",
+          "type": "content_check"
+        },
+        {
+          "text": "endTime is 2026-04-02T00:00:00 (day after the last day)",
+          "type": "content_check"
+        },
+        {
+          "text": "Uses flat create_event parameters (summary, startTime, endTime), with no nested event object",
+          "type": "content_check"
+        },
+        {
+          "text": "Shows a confirmation summary and does not call create_event",
+          "type": "content_check"
+        },
+        {
+          "text": "Asks minimal clarifying questions (not asking obvious things like all-day vs timed)",
+          "type": "content_check"
+        },
+        {
+          "text": "Times have no UTC offset or Z, and timeZone is unset",
+          "type": "content_check"
+        }
+      ]
+    }
+  ]
+}

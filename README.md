@@ -247,6 +247,7 @@ Run `manifest`, then `status`; if pages need summaries, `plan` writes batch file
 | [trilium-pages](.claude/skills/trilium-pages/SKILL.md) | Work with scripted pages, widgets and the code they share |
 | [trilium-rules](.claude/skills/trilium-rules/SKILL.md) | Show and check the rules, and back up |
 | [trilium-llms](.claude/skills/trilium-llms/SKILL.md) | Rebuild and refresh the llms files, including LLM re-summarization of changed pages |
+| [google-calendar-scheduler](.claude/skills/google-calendar-scheduler/SKILL.md) | Create, change and delete Google Calendar events, each recorded in a note |
 
 ## Configuration and secrets
 
