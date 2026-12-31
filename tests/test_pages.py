@@ -418,6 +418,21 @@ def test_a_jsx_widget(lib, go, confirm, refused, code):
     refused("another kind", "page", "render", "Tag")
 
 
+def test_a_template_that_shows_a_page(lib, go, refused, code):
+    at = lambda: ["--version", go("template", "read", "Book")["version"]]
+    refused("without starting text", "template", "update", "Book", *at(), "--page", "Rain")
+    lib.text["tBook"] = ""
+    refused("not a JSX page", "template", "update", "Book", *at(), "--page", "Card")
+    assert go("template", "update", "Book", *at(), "--page", "Rain")["changed"] == ["shows the page Rain Chart", "type: text -> render"]
+    assert lib.n["tBook"]["type"] == "render" and shows(lib, "tBook") == ["rainPage"]
+    refused("no starting text", "template", "update", "Book", *at(), "--body", code("x", "x.md"))
+    refused("Leave out --body", "create", "--type", "book", "--title", "Atlas", "--set", "state=owned", "--body", code("x", "x.md"))
+    made = go("create", "--type", "book", "--title", "Atlas", "--set", "state=owned")["created"]["id"]
+    assert lib.n[made]["type"] == "render"
+    go("template", "update", "Book", *at(), "--no-page")
+    assert lib.n["tBook"]["type"] == "text" and not shows(lib, "tBook")
+
+
 def test_widgets(lib, go, confirm, refused, code):
     labels = lambda i: [a["name"] for a in lib.n[i]["attributes"]]
     confirm("page", "widget", "Card")

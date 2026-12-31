@@ -123,6 +123,8 @@ def day_for(tree, rules, name, record, rule, date, wanted):
 def make(client, tree, parent, template, title, fields, defs, text=""):
     """Create a note and return its ID. If a step fails, nothing is left behind."""
     extra = {"type": "code", "mime": tree.notes[template]["mime"]} if is_markdown(tree.notes[template]) else {}
+    if tree.notes[template]["type"] == "render":  # the page it shows comes with the template
+        extra = {"type": "render", "mime": ""}
     note_id = client.create_note(parent, title, content=text, **extra)["note"]["noteId"]
     try:
         if not any(x["type"] == "relation" and x["name"] == "template" for x in tree.own(client.get_note(note_id))):
@@ -176,6 +178,8 @@ def create(client, a, rules):
     if missing:
         raise Stop(f"A {a.type} needs {', '.join(missing)} (rule types.{template}.required).")
     markdown = is_markdown(tree.notes[template])
+    if a.body and tree.notes[template]["type"] == "render":
+        raise Stop(f"A {a.type} shows a page, so it has no text. Leave out --body.")
     text = "" if not a.body else body_file(a.body) if markdown else tree.html(body_file(a.body))
     if a.dry_run:
         place = f"{tree.path(day['parent'])} > {day['title']}" if day else tree.path(parent)

@@ -81,6 +81,7 @@ Each command prints JSON. `--help` works at every level.
 
 - Labels and `--inherit` take effect on every note that uses the template (`usedBy`). Starting text and `--home` only affect new notes.
 - `--home ID` makes a folder give the template to new notes, which makes it a note type. `--home-below ID` gives it to the notes under those.
+- `template update T --page PAGE` makes new notes of a type render notes that show a JSX page (trilium-pages); `--no-page` goes back to text. Such notes have no text. A scripted page that makes these notes has to make them as render notes too.
 - A `--format markdown` template keeps its text as written; a text template stores it as HTML.
 - Delete a template only when the user asks for that one.
 - Ask before adding a field, or a choice to a field.

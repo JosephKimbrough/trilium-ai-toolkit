@@ -513,6 +513,11 @@ folder = "{ink['folder.js']}"
         now = read("Article")
         check("template: create, update and read", now.get("labels") == {} and now.get("inherits") == "Common", now)
         check("template delete: refuses one in use", "can't be deleted" in go("template", "delete", "Book", "--version", read("Book")["version"]).get("stopped", ""))
+        go("template", "update", "Article", "--version", now["version"], "--page", "Verses")
+        now = read("Article")
+        out = go("template", "update", "Article", "--version", now["version"], "--no-page")
+        check("template: shows a page, and text again", now.get("format") == "render" and read("Article").get("format") == "text", (now, out))
+        now = read("Article")
         confirm("template", "delete", "Article", "--version", now["version"])
         check("template: delete and list", "Article" not in [t["title"] for t in go("template", "list")["templates"]])
 

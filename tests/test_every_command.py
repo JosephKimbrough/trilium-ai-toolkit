@@ -140,7 +140,7 @@ TRIES = {
     "attachment add": [f"{{id}} {V} --file {{file}}", f"{{id}} {V} --file {{file}} --title x.png --mime image/png", f"{{id}} {V} --file {{file}} --dry-run"],
     "template list": [""], "template read": ["{id}"], "template delete": [f"{{id}} {V} --confirm PLAN"],
     "template create": ["--title New --format markdown --body {file} --label a=b --home {id}", "--title New --home-below {id}", "--title New --inherit {id} --dry-run"],
-    "template update": [f"{{id}} {V} --label a=b", f"{{id}} {V} --title New", f"{{id}} {V} --body {{file}}", f"{{id}} {V} --remove-label old", f"{{id}} {V} --inherit tSpare", f"{{id}} {V} --no-inherit",
+    "template update": [f"{{id}} {V} --label a=b", f"{{id}} {V} --page Rain", f"{{id}} {V} --no-page", f"{{id}} {V} --title New", f"{{id}} {V} --body {{file}}", f"{{id}} {V} --remove-label old", f"{{id}} {V} --inherit tSpare", f"{{id}} {V} --no-inherit",
                         f"{{id}} {V} --home clubs", f"{{id}} {V} --remove-home novels", f"{{id}} {V} --home-below clubs", f"{{id}} {V} --remove-home-below series", f"{{id}} {V} --label a=b --dry-run"],
     "page list": [""], "page read": ["{id} --out {new}"], "page check": ["", "--page {id}"], "page publish": ["--confirm PLAN", "--page {id} --confirm PLAN"],
     "page update": [f"{{id}} {V} --file {{code}} --confirm PLAN", f"{{id}} {V} --file {{code}} --with-same --confirm PLAN"],

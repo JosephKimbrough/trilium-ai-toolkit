@@ -2,6 +2,7 @@
 import re
 
 from ..etapi import EtapiError
+from .pages import Desk, point, relations
 from .tree import CHILD_TEMPLATE, MARKDOWN, Stop, Tree, body_file, digest, is_markdown, reads, save, slug, version, writable
 from .upkeep import back_up_first
 from .writing import pair
@@ -161,6 +162,9 @@ def update_arguments(p):
     p.add_argument("--version", required=True, help="the version template read printed")
     p.add_argument("--title")
     p.add_argument("--body", metavar="FILE", help="replace the starting text with this Markdown file")
+    shows = p.add_mutually_exclusive_group()
+    shows.add_argument("--page", metavar="PAGE", help="have new notes be render notes that show this JSX page")
+    shows.add_argument("--no-page", action="store_true", help="have new notes be text notes again")
     p.add_argument("--label", action="append", default=[], type=pair, metavar="NAME=VALUE", help="set a label")
     p.add_argument("--remove-label", action="append", default=[], metavar="NAME")
     base = p.add_mutually_exclusive_group()
@@ -189,6 +193,21 @@ def update(client, a, rules):
         if not title or any(slug(tree.notes[j]["title"]) == slug(title) for j in templates(tree, rules) if j != i):
             raise Stop(f"Give a title no other template has: {title!r}.")
         steps.append((f"title: {n['title']} -> {title}", lambda: client.patch_note(i, title=title)))
+    if a.body and (a.page or n["type"] == "render"):
+        raise Stop("A render template shows a page and has no starting text.")
+    if a.page:
+        page = Desk(client, tree, rules).find(a.page)
+        if page.kind != "jsx":
+            raise Stop(f"{page.title!r} is not a JSX page.")
+        if is_markdown(n) or n["type"] not in ("text", "render") or tree.content(i).strip():
+            raise Stop("Only a text template without starting text can show a page.")
+        if [x["value"] for x in relations(tree, i)] != [page.script]:  # first, so that it never shows nothing
+            steps.append((f"shows the page {page.title}", lambda: point(client, tree, i, page.script)))
+        if n["type"] != "render":
+            steps.append(("type: text -> render", lambda: client.patch_note(i, type="render", mime="")))
+    if a.no_page and n["type"] == "render":
+        steps.append(("type: render -> text", lambda: client.patch_note(i, type="text", mime="text/html")))
+        steps += [("shows no page", lambda x=x: client.delete_attribute(x["attributeId"])) for x in relations(tree, i)]
     if a.body:
         text = body_file(a.body)
         content = text if is_markdown(n) else tree.html(text)
