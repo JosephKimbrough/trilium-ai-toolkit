@@ -7,7 +7,7 @@ description: Rebuild and maintain the Trilium Notes llms.txt and llms-full.txt (
 
 Maintains `dist/llms/llms.txt` (curated index, https://llmstxt.org/) and `dist/llms/llms-full.txt` (full text) for Trilium Notes.
 
-All commands run from the workspace root: `.venv\Scripts\python -m trilium_ai_toolkit llms <command>`. If `.venv` is missing, create it first: `python -m venv .venv; .venv\Scripts\pip install -e .[dev]`.
+All commands run from the toolkit root: `python -m trilium_ai_toolkit llms <command>`. `python` is `.venv/bin/python` on Linux and macOS, `.venv\Scripts\python` on Windows. If there is no `.venv`, create it first: see Setup in the README.
 
 ## Inputs (data/llms/)
 

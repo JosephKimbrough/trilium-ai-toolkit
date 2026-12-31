@@ -227,7 +227,7 @@ def deleted_notes(client, top):
 
 
 def places_of_deleted(client, tree, note_id):
-    """The notes it was under. Trilium doesn't say, but it can list the changes below a note, so follow those down."""
+    """The notes it was under, now or before a move: Trilium lists a deleted note's changes below both, and doesn't say which is which."""
     found, seen, todo = [], set(), [tree.top]
     while todo:
         i = todo.pop()
@@ -269,6 +269,8 @@ def undelete(client, a, rules):
                 refuse_taken_title(tree, rules, title, p)
     plan = digest([a.id, x["current_deleteId"], x["current_title"], places, sorted(others.items())])
     report = {"note": x["current_title"], "under": [tree.path(p) for p in places], "deletedWithIt": sorted(others.values())}
+    if len(places) > 1:
+        report["underNote"] = "It comes back only where it was when it was deleted. The other places are ones it had left before; Trilium doesn't say which."
     if not a.confirm:
         return {"nothingRestored": "Ask the user, then rerun with --confirm PLAN.", "plan": plan, **report}
     if a.confirm != plan:
@@ -293,8 +295,8 @@ def why_not_restored(before, after, rules, note_id, places):
     """Trilium shows little of a deleted note, so what came back is checked again."""
     if note_id not in after.notes:
         return "it came back outside the notes the rules cover (rule areas.top)"
-    if sorted(parents(after, after.notes[note_id])) != places:
-        return f"it came back in another place than previewed: {', '.join(after.places(note_id))}"
+    if not set(parents(after, after.notes[note_id])) <= set(places):
+        return f"it came back in a place that the preview didn't show: {', '.join(after.places(note_id))}. The user can restore it in Trilium, under Recent Changes"
     try:
         for i in set(after.notes) - set(before.notes):
             refuse_taken_title(after, rules, after.notes[i]["title"], i, but=i)

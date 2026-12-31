@@ -16,7 +16,7 @@ STAMP = {"dateCreated": "2026-01-01 00:00:00", "dateModified": "2026-01-01 00:00
 class FakeTrilium:
     def __init__(self, title="Library"):
         self.count, self.n, self.text, self.fail_on, self.writes, self.backups = itertools.count(), {}, {}, None, 0, []
-        self.can_write, self.files, self.revisions, self.prefixes, self.gone, self.history = True, {}, {}, {}, {}, []
+        self.can_write, self.files, self.revisions, self.prefixes, self.gone, self.history, self.left = True, {}, {}, {}, {}, [], {}
         self.n["root"] = {"noteId": "root", "title": title, "type": "render", "mime": "", "parentNoteIds": [], "childNoteIds": [], "attributes": [], **STAMP}
         self.text["root"] = ""
 
@@ -67,7 +67,9 @@ class FakeTrilium:
 
     def search_notes(self, q):
         if q.startswith("note.ancestors"):
-            return {"results": [self.get_note(i) for i in self.n]}
+            top = q.split("'")[1]
+            under = lambda i: i == top or any(under(p) for p in self.n[i]["parentNoteIds"])
+            return {"results": [self.get_note(i) for i in self.n if under(i)]}
         q = q.strip('"').lower()
         return {"results": [self.get_note(i) for i in self.n if q in (self.n[i]["title"] + self.text[i]).lower()]}
 
@@ -115,7 +117,7 @@ class FakeTrilium:
 
     def get_note_history(self, ancestor="root"):
         def under(i):
-            return i == ancestor or any(under(p) for p in (self.n[i]["parentNoteIds"] if i in self.n else self.gone[i][3]))
+            return i == ancestor or any(under(p) for p in (self.n[i]["parentNoteIds"] if i in self.n else [*self.gone[i][3], *self.left.get(i, ())]))  # a deleted note also counts under the places it had left before
 
         # only a note under one that still exists can come back
         return [{**x, "canBeUndeleted": any(p in self.n for p in self.gone[x["noteId"]][3])} for x in reversed(self.history) if x["noteId"] in self.gone and under(x["noteId"])]
@@ -147,6 +149,7 @@ class FakeTrilium:
             return self._remove(i, f"d{next(self.count)}")
         self.n[i]["parentNoteIds"].remove(parent)
         self.n[parent]["childNoteIds"].remove(i)
+        self.left.setdefault(i, []).append(parent)
 
     # revisions
     def create_revision(self, i):
@@ -199,6 +202,9 @@ class FakeTrilium:
     def patch_attribute(self, attribute_id, value=""):
         self._write("patch")
         next(a for n in self.n.values() for a in n["attributes"] if a["attributeId"] == attribute_id)["value"] = value
+
+    def get_attribute(self, attribute_id):
+        return next(a for n in self.n.values() for a in n["attributes"] if a["attributeId"] == attribute_id)
 
     def create_backup(self, name):
         if not self.can_write:

@@ -87,8 +87,15 @@ def cmd_check_links(args, cfg):
     return 1 if failures else 0
 
 
+class Parser(argparse.ArgumentParser):
+    """Takes options only when they are written in full. The permission rules in .claude/settings.json look for --confirm, so --conf must not work."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **{"allow_abbrev": False, **kw})
+
+
 def build_parser():
-    parser = argparse.ArgumentParser(prog="trilium_ai_toolkit")
+    parser = Parser(prog="trilium_ai_toolkit")  # its subcommands are of the same class
     groups = parser.add_subparsers(dest="group", required=True)
     sub = groups.add_parser("llms", help="maintain dist/llms/llms.txt and llms-full.txt").add_subparsers(
         dest="cmd", required=True)

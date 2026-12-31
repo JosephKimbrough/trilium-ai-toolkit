@@ -1,11 +1,14 @@
 # trilium-ai-toolkit
 
-Maintains [llms.txt](https://llmstxt.org/) files for the [Trilium Notes](https://github.com/TriliumNext/Trilium) documentation and hosts a library of Python tools and Copilot skills for working with Trilium.
+Maintains [llms.txt](https://llmstxt.org/) files for the [Trilium Notes](https://github.com/TriliumNext/Trilium) documentation and hosts a library of Python tools and agent skills for working with Trilium.
 
 ## Layout
 
 ```
-.github/skills/<skill>/SKILL.md   Copilot skills (thin: they call the package CLI)
+CLAUDE.md                         instructions for agents
+.claude/skills/<skill>/SKILL.md   skills for Claude Code and GitHub Copilot (thin: they call the package CLI)
+.claude/settings.json             permission rules for Claude Code
+docs/tasks/                       what to read before certain tasks
 src/trilium_ai_toolkit/           Python package (requires Python 3.11+, no runtime dependencies)
   docs/                           manifest, summaries, llms.txt / llms-full.txt builders, link checker
   etapi/                          ETAPI (REST API) client and CLI: reads, and raw writes if you allow them
@@ -14,18 +17,31 @@ src/trilium_ai_toolkit/           Python package (requires Python 3.11+, no runt
 data/llms/                        llms inputs: manifest, summaries.jsonl, config, intro/header, prompts, notes
                                   (work/ is gitignored scratch space for summary refreshes)
 dist/llms/                        outputs: llms.txt, llms-full.txt (generated, committed)
-tests/                            pytest
+tests/                            pytest; live.py tries the commands on a real server
 Trilium/                          upstream clone (gitignored)
 ```
 
 ## Setup
 
 ```powershell
-git clone https://github.com/TriliumNext/Trilium.git Trilium   # if missing
+# Windows
 python -m venv .venv
-.venv\Scripts\pip install -e .[dev]
+.venv\Scripts\pip install -e .[markdown,web,dev]
 .venv\Scripts\python -m pytest
 ```
+
+```bash
+# Linux and macOS
+python3 -m venv .venv
+.venv/bin/pip install -e '.[markdown,web,dev]'
+.venv/bin/python -m pytest
+```
+
+- `git clone https://github.com/TriliumNext/Trilium.git Trilium` is only needed to refresh the llms files.
+- A virtual environment works only on the system that made it. If Linux and Windows use the same folder, give Windows another one: `python -m venv .venv-windows`. Or use its own Python with `$env:PYTHONPATH = "src"`.
+- If Debian or Ubuntu says that `ensurepip` is not available, install `python3-venv` first.
+
+The examples below are for Windows. On Linux and macOS, write `.venv/bin/python`.
 
 ## Usage
 
@@ -145,7 +161,39 @@ $env:TRILIUM_RAW_WRITES = 1; .venv\Scripts\python -m trilium_ai_toolkit etapi ca
 TRILIUM_RAW_WRITES=1 python -m trilium_ai_toolkit etapi calendar day 2026-01-31
 ```
 
-The lock is in `EtapiClient`, so it holds for Python scripts too. It guards against mistakes: a program that has the token can still get around it.
+The lock is in `EtapiClient`, so it holds for Python scripts too.
+
+### What protects your notes, and what doesn't
+
+| Guard | Works for |
+|---|---|
+| The rules file, checked by every `notes` command | Every agent and person |
+| The lock on raw writes | Every agent and script that uses this toolkit |
+| Permission rules in `.claude/settings.json` | Claude Code, when it starts in this folder |
+
+The permission rules make Claude Code ask before it confirms a delete, uses raw writes, touches the rules file or runs the live test. A preview of a delete doesn't ask. They block any command that names `trilium-data` or the token, and calls to the API with `curl` and the like.
+
+**All of this guards against mistakes, not against intent.** An agent that has the token and a shell can still get around it: with a script of its own, for example, because a permission rule only sees the text of the command. For a hard limit, don't give the agent the token.
+
+### Live test
+
+`tests/live.py` runs the guarded commands on your real server. It needs the optional packages.
+
+```powershell
+.venv\Scripts\python tests/live.py            # one run
+.venv\Scripts\python tests/live.py --clean    # show what an interrupted run left behind; add --yes to remove it
+```
+
+- It works only inside a new note at the top of your tree, which it removes at the end, also after a failure. It has rules of its own and never opens yours.
+- It can't change another note: its rules cover only that note, and every write to a note that it didn't make is refused. It also compares all your notes before and after, so don't edit notes meanwhile.
+- **It leaves behind:** one backup, `backup-toolkit-live-test.db`, which the next run replaces, and the deleted test notes until Trilium erases them. It also adds to Trilium's recent changes. `undelete` sees only the last 500 of those, so notes that you deleted earlier can drop off its list. If you want any of them back, restore them first.
+
+### Upgrading from 0.5
+
+A rules file for 0.5 stays valid and means the same. Two things can break:
+
+- **Skills** are only in `.claude/skills`, which GitHub Copilot reads as well. `trilium-etapi` is now `trilium-notes`, and `trilium-pages` is new.
+- **Options have to be written in full.** `--conf` for `--confirm` no longer works, because the permission rules look for the full word.
 
 ### Upgrading from 0.4
 
@@ -195,9 +243,10 @@ Run `manifest`, then `status`; if pages need summaries, `plan` writes batch file
 
 | Skill | Purpose |
 |---|---|
-| [trilium-llms](.github/skills/trilium-llms/SKILL.md) | Rebuild and refresh the llms files, including LLM re-summarization of changed pages |
-| [trilium-etapi](.github/skills/trilium-etapi/SKILL.md) | Search, read and export notes on a Trilium server, and change them within your rules |
+| [trilium-notes](.claude/skills/trilium-notes/SKILL.md) | Find, read and change notes, templates, fields and categories within your rules; save web pages; raw reads |
+| [trilium-pages](.claude/skills/trilium-pages/SKILL.md) | Work with scripted pages, widgets and the code they share |
 | [trilium-rules](.claude/skills/trilium-rules/SKILL.md) | Show and check the rules, and back up |
+| [trilium-llms](.claude/skills/trilium-llms/SKILL.md) | Rebuild and refresh the llms files, including LLM re-summarization of changed pages |
 
 ## Configuration and secrets
 

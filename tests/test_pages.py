@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from fake_trilium import CSS, EXAMPLE, LIB, PAGE_RULES, library, paged, script, sheet, widget_code
+from fake_trilium import CSS, EXAMPLE, LIB, PAGE_RULES, library, paged, script, sheet, widget_code, shelf
 from trilium_ai_toolkit.etapi import EtapiClient, EtapiError
 from trilium_ai_toolkit.notes import Stop, rules_file, version
 from trilium_ai_toolkit.notes import cli as notes_cli
@@ -376,6 +376,13 @@ def test_a_new_jsx_page(lib, go, confirm, refused, code):
     refused("page create", "page", "render", "Other", *[x if x != "Verse Page" else "Other Page" for x in new[3:-1]], "novels")
     refused("no jsx", "page", "render", "Other", "--off")
     refused("another kind", "page", "render", "Card")
+
+
+def test_a_jsx_page_as_the_first_one_of_a_note(lib, confirm, refused, code):
+    lib.add("maps", "root", "Maps", shelf("maps"), type="render")  # new, so it shows nothing yet
+    note = confirm("page", "render", "Atlas", "--file", code("export default 1;\n"), "--title", "Atlas Page", "--set", "maps=maps", "--on", "maps")["note"]
+    assert shows(lib, "maps") == [note] and "was:Atlas" not in ids(lib)
+    refused("no earlier page", "page", "render", "Atlas", "--off")
 
 
 @pytest.mark.parametrize("fail", ["renderNote", "content"])

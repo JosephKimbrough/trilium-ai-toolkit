@@ -129,6 +129,11 @@ def test_recipe_from_page_data(recipe):
     assert "- 2 \\[\\[secret\\]\\] \\*big\\* potatoes\n- salt\n- 1\\. pepper" in body(r) and "### Topping\n\n1. Fry \\& add" in body(r) and body(r).endswith("## Notes\n")
 
 
+def test_recipe_steps_as_one_text(recipe):
+    r = recipe(page({**SOUP, "recipeInstructions": "<ol><li>Chop.</li><li>Boil<br>well.</li></ol>"}))
+    assert "1. Chop.\n2. Boil\n3. well." in body(r) and r["steps"] == 3
+
+
 def test_recipe_saves_through_create(recipe, go, lib):
     pytest.importorskip("markdown_it")
     pytest.importorskip("linkify_it")

@@ -5,13 +5,13 @@ description: "Show and check the user's rules for their Trilium notes (trilium-r
 
 # Rules and backups
 
-Run from the toolkit root with Python 3.11 or later. If the toolkit isn't installed, set `PYTHONPATH=src` first. Each command prints JSON. `{"stopped": "..."}` with exit code 1 means it was refused or failed: tell the user the reason, don't work around it.
+Run from the toolkit root. `python` is `.venv/bin/python` on Linux and macOS, `.venv\Scripts\python` on Windows. Without a virtual environment, use Python 3.11 or later with `PYTHONPATH=src`. Each command prints JSON. `{"stopped": "..."}` with exit code 1 means it was refused or failed: tell the user the reason, don't work around it.
 
 | Command | Does | Changes Trilium |
 |---|---|---|
-| `rules show` | Shows the rules and checks them against the notes | No |
-| `backup` | Saves the rules to their note, then copies the database on the server | Only the rules copy |
-| `rules create-copy` | Makes the note for the rules copy; needed once | Only with `--confirm` |
+| `notes rules show` | Shows the rules and checks them against the notes | No |
+| `notes backup` | Saves the rules to their note, then copies the database on the server | Only the rules copy |
+| `notes rules create-copy` | Makes the note for the rules copy; needed once | Only with `--confirm` |
 
 ## Show and check
 

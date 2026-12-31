@@ -1,9 +1,31 @@
 {
   "permissions": {
     "ask": [
-      "Edit(/trilium-rules.toml)",
+      "Edit(//**/trilium-rules.toml)",
       "Bash(*trilium-rules.toml*)",
-      "Bash(*TRILIUM_RAW_WRITES*)"
+      "Bash(*TRILIUM_RAW_WRITES*)",
+      "Bash(*notes delete *--confirm*)",
+      "Bash(*notes template delete *--confirm*)",
+      "Bash(*notes attachment delete *--confirm*)",
+      "Bash(*live.py*)",
+      "PowerShell(*trilium-rules.toml*)",
+      "PowerShell(*TRILIUM_RAW_WRITES*)",
+      "PowerShell(*notes delete *--confirm*)",
+      "PowerShell(*notes template delete *--confirm*)",
+      "PowerShell(*notes attachment delete *--confirm*)",
+      "PowerShell(*live.py*)"
+    ],
+    "deny": [
+      "Read(//**/trilium-data/**)",
+      "Edit(//**/trilium-data/**)",
+      "Bash(*trilium-data*)",
+      "Bash(*TRILIUM_ETAPI_TOKEN*)",
+      "PowerShell(*trilium-data*)",
+      "PowerShell(*TRILIUM_ETAPI_TOKEN*)",
+      "Bash(*curl *etapi*)",
+      "Bash(*wget *etapi*)",
+      "PowerShell(Invoke-RestMethod *etapi*)",
+      "PowerShell(Invoke-WebRequest *etapi*)"
     ]
   }
 }

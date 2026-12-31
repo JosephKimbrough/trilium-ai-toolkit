@@ -153,6 +153,29 @@ def test_undelete(lib, go, confirm):
     assert out["notes"] == 2 and lib.state() == before and "before-undelete" in out["backup"]
 
 
+def moved_and_deleted(lib, confirm, to):
+    """The poem, with the one under it, is moved to another place and then deleted."""
+    lib.attach(to, "relation", "child:template", "tPoem")
+    assert "stopped" not in confirm("move", "ode", "--to", to, *v(lib, "ode"))
+    lib.delete_note("ode")
+
+
+def test_undelete_a_note_that_was_moved_before(lib, go, confirm):
+    """Trilium still lists a deleted note under the place it was moved from. It comes back only where it was last."""
+    moved_and_deleted(lib, confirm, "clubs")
+    shown = go("undelete", "ode")
+    assert len(shown["under"]) == 2 and "Library > Fiction > Poems" in shown["under"] and "only where it was" in shown["underNote"]
+    out = confirm("undelete", "ode")
+    assert out["notes"] == 2 and lib.n["ode"]["parentNoteIds"] == ["clubs"] and lib.n["ode2"]["parentNoteIds"] == ["ode"]
+
+
+def test_undelete_never_leaves_a_note_where_the_preview_did_not_show_it(lib, go, confirm):
+    """Moved up a level: only the lower place can be found, so the note is deleted again."""
+    moved_and_deleted(lib, confirm, "fiction")
+    assert go("undelete", "ode")["under"] == ["Library > Fiction > Poems"]
+    assert "the preview didn't show" in confirm("undelete", "ode")["stopped"] and "ode" not in lib.n and "ode2" not in lib.n
+
+
 def test_undelete_respects_the_rules(lib, go, refused):
     lib.delete_note("lamp")
     lib.add("lamp2", "novels", "LAMP")

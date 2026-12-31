@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trilium-ai-toolkit"
-version = "0.5.0"
+version = "0.6.0"
 description = "Maintains llms.txt files for the Trilium Notes docs and hosts Python tools/skills for working with Trilium."
 requires-python = ">=3.11"
 dependencies = []
